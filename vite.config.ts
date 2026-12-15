@@ -18,14 +18,18 @@ export default defineConfig({
         '**/.local/**',
         '**/.tanstack/**',
         '**/.wrangler/**',
-        '**/dist/**'
+        '**/dist/**',
+        '**/pipeline/.work/**',
+        '**/pipeline/.sources/**'
       ]
     }
   },
   resolve: {
-    alias: {
-      '@tanstack/start': '@tanstack/react-start'
-    },
+    alias: [
+      { find: '@tanstack/start', replacement: '@tanstack/react-start' },
+      // one copy of three.js: addons and three-mesh-bvh import 'three', the app uses the WebGPU build
+      { find: /^three$/, replacement: 'three/webgpu' }
+    ],
     tsconfigPaths: true
   },
   plugins: [

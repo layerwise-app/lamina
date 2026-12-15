@@ -23,16 +23,16 @@ type Site = {
 
 /** What search engines and link previews read about this site. */
 export const site: Site = {
-  name: 'My App',
-  description: 'Built with Layerwise',
+  name: 'Lamina',
+  description: 'An interactive 3D atlas and physiology lab of the human heart and brain for medical students. Free, no account needed.',
   url: '',
-  image: '',
-  imageAlt: '',
+  image: '/og/home.jpg',
+  imageAlt: 'Lamina: 3D models of the human heart and brain',
   googleSiteVerification: ''
 };
 
 /** Public pages in `/sitemap.xml`. Add every page search engines should find. */
-export const sitemapPaths: string[] = ['/'];
+export const sitemapPaths: string[] = ['/', '/heart', '/brain', '/quiz', '/about', '/credits'];
 
 const requestOrigin = createIsomorphicFn()
   .server(() => getRequestUrl().origin)

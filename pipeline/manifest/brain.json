@@ -1,0 +1,1192 @@
+{
+  "$comment": "Source geometry for every brain mesh. `hra` names Allen nodes in the HRA reference brain without the _L/_R suffix (paired slugs take the matching side; midline slugs join both halves). `bp3d` lists BodyParts3D element files per side ({left, right}) or as a list. `build` names a generator in pipeline/blender/brain.py. `mergeIntoNeighbor` lists HRA nodes whose names contradict their position (checked against their centroids and renders); each face is merged into the nearest structure of the given kind (\"cortex\": nearest cortical gyrus; \"any\": nearest structure of any kind) instead of being labelled.",
+  "relabel": {
+    "frontal-pole": "HRA nodes 'paracingulate_gyrus' and 'rostral_gyrus' sit at the lateral and medial frontal pole",
+    "paracingulate-gyrus": "HRA node 'posteroventral_putamen' is the cortical band above the cingulate gyrus"
+  },
+  "mergeIntoNeighbor": {
+    "frontal_pole": "cortex",
+    "frontal_operculum": "cortex",
+    "perirhinal_gyrus_rostral_part_of_FuGt": "any",
+    "frontomarginal_gyrus": "cortex",
+    "atrium_of_lateral_ventricle": "cortex",
+    "optic_radiation": "any"
+  },
+  "paired": {
+    "superior-frontal-gyrus": {
+      "hra": [
+        "superior_frontal_gyrus"
+      ]
+    },
+    "middle-frontal-gyrus": {
+      "hra": [
+        "middle_frontal_gyrus"
+      ]
+    },
+    "ifg-opercular": {
+      "hra": [
+        "inferior_frontal_gyrus_opercular_part"
+      ]
+    },
+    "ifg-triangular": {
+      "hra": [
+        "inferior_frontal_gyrus_triangular_part"
+      ]
+    },
+    "precentral-gyrus": {
+      "hra": [
+        "primary_motor_cortex"
+      ]
+    },
+    "paracentral-lobule-anterior": {
+      "hra": [
+        "paracentral_lobule_rostral_part"
+      ]
+    },
+    "frontal-pole": {
+      "hra": [
+        "paracingulate_gyrus",
+        "rostral_gyrus"
+      ]
+    },
+    "paracingulate-gyrus": {
+      "hra": [
+        "posteroventral_putamen"
+      ]
+    },
+    "gyrus-rectus": {
+      "hra": [
+        "gyrus_rectus_straight_gyrus"
+      ]
+    },
+    "medial-orbital-gyrus": {
+      "hra": [
+        "medial_orbital_gyrus"
+      ]
+    },
+    "lateral-orbital-gyrus": {
+      "hra": [
+        "lateral_orbital_gyrus"
+      ]
+    },
+    "anterior-orbital-gyrus": {
+      "hra": [
+        "anterior_intermediate_orbital_gyrus"
+      ]
+    },
+    "posterior-orbital-gyrus": {
+      "hra": [
+        "posterior_intermediate_orbital_gyrus"
+      ]
+    },
+    "subcallosal-area": {
+      "hra": [
+        "subcallosal_gyrus_parolfactory_gyrus"
+      ]
+    },
+    "postcentral-gyrus": {
+      "hra": [
+        "postcentral_gyrus"
+      ]
+    },
+    "paracentral-lobule-posterior": {
+      "hra": [
+        "paracentral_lobule_caudal_part"
+      ]
+    },
+    "superior-parietal-lobule": {
+      "hra": [
+        "supraparietal_lobule"
+      ]
+    },
+    "supramarginal-gyrus": {
+      "hra": [
+        "supramarginal_gyrus"
+      ]
+    },
+    "angular-gyrus": {
+      "hra": [
+        "angular_gyrus"
+      ]
+    },
+    "precuneus": {
+      "hra": [
+        "precuneus"
+      ]
+    },
+    "parietal-operculum": {
+      "hra": [
+        "parietal_operculum"
+      ]
+    },
+    "superior-temporal-gyrus": {
+      "hra": [
+        "superior_temporal_gyrus"
+      ]
+    },
+    "middle-temporal-gyrus": {
+      "hra": [
+        "middle_temporal_gyrus"
+      ]
+    },
+    "inferior-temporal-gyrus": {
+      "hra": [
+        "inferior_temporal_gyrus"
+      ]
+    },
+    "transverse-temporal-gyrus": {
+      "hra": [
+        "transverse_temporal_gyrus_Heschls_gyrus"
+      ]
+    },
+    "planum-temporale": {
+      "hra": [
+        "planum_temporale"
+      ]
+    },
+    "planum-polare": {
+      "hra": [
+        "planum_polare"
+      ]
+    },
+    "temporal-pole": {
+      "hra": [
+        "temporal_pole"
+      ]
+    },
+    "fusiform-gyrus-temporal": {
+      "hra": [
+        "occipitotemporal_fusiform_gyrus_temporal_part"
+      ]
+    },
+    "fusiform-gyrus-occipital": {
+      "hra": [
+        "lateral_occipitotemporal_fusiform_gyrus_occipital_part"
+      ]
+    },
+    "superior-occipital-gyrus": {
+      "hra": [
+        "superior_occipital_gyrus"
+      ]
+    },
+    "inferior-occipital-gyrus": {
+      "hra": [
+        "inferior_occipital_gyrus"
+      ]
+    },
+    "cuneus": {
+      "hra": [
+        "cuneus"
+      ]
+    },
+    "lingual-gyrus": {
+      "hra": [
+        "lingual_gyrus_medial_occipitotemporal_gyrus"
+      ]
+    },
+    "occipital-pole": {
+      "hra": [
+        "occipital_pole"
+      ]
+    },
+    "cingulate-gyrus-anterior": {
+      "hra": [
+        "cingulate_gyrus_rostral_anterior_part"
+      ]
+    },
+    "cingulate-gyrus-posterior": {
+      "hra": [
+        "cingulate_gyrus_caudal_posterior_part"
+      ]
+    },
+    "cingulate-isthmus": {
+      "hra": [
+        "ingulo_parahippocampal_isthmus"
+      ]
+    },
+    "parahippocampal-gyrus-anterior": {
+      "hra": [
+        "anterior_parahippocampal_gyrus"
+      ]
+    },
+    "parahippocampal-gyrus-posterior": {
+      "hra": [
+        "posterior_parahippocampal_gyrus"
+      ]
+    },
+    "ambient-gyrus": {
+      "hra": [
+        "gyrus_ambiens"
+      ]
+    },
+    "short-insular-gyri": {
+      "hra": [
+        "short_insular_gyri"
+      ]
+    },
+    "long-insular-gyrus": {
+      "hra": [
+        "long_insular_gyri"
+      ]
+    },
+    "limen-insulae": {
+      "hra": [
+        "limen_insula"
+      ]
+    },
+    "frontal-agranular-insula": {
+      "hra": [
+        "frontal_agranular_insular_cortex_area_Fl"
+      ]
+    },
+    "temporal-agranular-insula": {
+      "hra": [
+        "temporal_agranular_insular_cortex_area_Tl"
+      ]
+    },
+    "lateral-olfactory-gyrus": {
+      "hra": [
+        "lateral_olfactory_gyrus"
+      ]
+    },
+    "piriform-cortex": {
+      "hra": [
+        "piriform_region"
+      ]
+    },
+    "anterior-olfactory-nucleus": {
+      "hra": [
+        "anterior_olfactory_nucleus"
+      ]
+    },
+    "basal-forebrain": {
+      "hra": [
+        "basal_forebrain"
+      ]
+    },
+    "cerebellar-hemisphere": {
+      "hra": [
+        "lateral_hemisphere_of_cerebellum"
+      ]
+    },
+    "paravermis": {
+      "hra": [
+        "paravermis_of_cerebellum"
+      ]
+    },
+    "cerebellar-nuclei": {
+      "hra": [
+        "cerebellar_deep_nuclei"
+      ]
+    },
+    "superior-cerebellar-peduncle": {
+      "hra": [
+        "superior_cerebellar_peduncle_brachium_conjunctivum"
+      ]
+    },
+    "middle-cerebellar-peduncle": {
+      "hra": [
+        "middle_cerebellar_peduncle"
+      ]
+    },
+    "inferior-cerebellar-peduncle": {
+      "hra": [
+        "inferior_cerebellar_peduncle"
+      ]
+    },
+    "cerebral-white-matter": {
+      "hra": [
+        "white_matter_of_forebrain"
+      ]
+    },
+    "hindbrain-white-matter": {
+      "hra": [
+        "white_matter_of_hindbrain"
+      ]
+    },
+    "fornix": {
+      "hra": [
+        "fornix"
+      ]
+    },
+    "mammillothalamic-tract": {
+      "hra": [
+        "mammillothalamic_tract"
+      ]
+    },
+    "optic-radiation": {
+      "build": "optic-radiation"
+    },
+    "caudate-head": {
+      "hra": [
+        "head_of_caudate"
+      ]
+    },
+    "caudate-body": {
+      "hra": [
+        "body_of_caudate"
+      ]
+    },
+    "caudate-tail": {
+      "hra": [
+        "tail_of_caudate"
+      ]
+    },
+    "putamen": {
+      "hra": [
+        "putamen"
+      ]
+    },
+    "globus-pallidus-external": {
+      "hra": [
+        "external_segment_of_globus_pallidus"
+      ]
+    },
+    "globus-pallidus-internal": {
+      "hra": [
+        "internal_segment_of_globus_pallidus"
+      ]
+    },
+    "nucleus-accumbens": {
+      "hra": [
+        "nucleus_accumbens"
+      ]
+    },
+    "claustrum": {
+      "hra": [
+        "claustrum"
+      ]
+    },
+    "thalamus": {
+      "hra": [
+        "thalamus"
+      ]
+    },
+    "thalamus-anterior-nuclei": {
+      "hra": [
+        "anterior_nuclear_complex_of_thalamus"
+      ]
+    },
+    "thalamus-mediodorsal": {
+      "hra": [
+        "mediodorsal_nucleus_of_thalamus"
+      ]
+    },
+    "thalamus-lateral-dorsal": {
+      "hra": [
+        "lateral_dorsal_nucleus_of_thalamus"
+      ]
+    },
+    "thalamus-lateral-posterior": {
+      "hra": [
+        "lateral_posterior_nucleus_of_thalamus"
+      ]
+    },
+    "thalamus-ventral-anterior": {
+      "hra": [
+        "ventral_anterior_nucleus_of_thalamus"
+      ]
+    },
+    "thalamus-ventral-lateral": {
+      "hra": [
+        "ventral_lateral_nucleus_of_thalamus"
+      ]
+    },
+    "thalamus-vpl": {
+      "hra": [
+        "ventral_posterior_lateral_nucleus"
+      ]
+    },
+    "thalamus-vpm": {
+      "hra": [
+        "ventral_posterior_medial_nucleus"
+      ]
+    },
+    "thalamus-centromedian": {
+      "hra": [
+        "centromedian_nucleus_of_thalamus"
+      ]
+    },
+    "thalamus-parafascicular": {
+      "hra": [
+        "parafascicular_nucleus_of_thalamus"
+      ]
+    },
+    "pulvinar": {
+      "hra": [
+        "pulvinar_of_thalamus"
+      ]
+    },
+    "lateral-geniculate-body": {
+      "hra": [
+        "dorsal_lateral_geniculate_nucleus"
+      ]
+    },
+    "medial-geniculate-body": {
+      "hra": [
+        "medial_geniculate_nuclei"
+      ]
+    },
+    "hypothalamus": {
+      "hra": [
+        "hypothalamus"
+      ]
+    },
+    "preoptic-area": {
+      "hra": [
+        "preoptic_region_of_HTH"
+      ]
+    },
+    "hypothalamus-supraoptic-region": {
+      "hra": [
+        "supraoptic_region_of_HTH"
+      ]
+    },
+    "hypothalamus-tuberal-region": {
+      "hra": [
+        "tuberal_region_of_HTH"
+      ]
+    },
+    "hypothalamus-mammillary-region": {
+      "hra": [
+        "mammillary_region_of_HTH"
+      ]
+    },
+    "habenular-nuclei": {
+      "hra": [
+        "habenular_nuclei"
+      ]
+    },
+    "subthalamic-nucleus": {
+      "hra": [
+        "subthalamic_nucleus"
+      ]
+    },
+    "zona-incerta": {
+      "hra": [
+        "zona_incerta"
+      ]
+    },
+    "hippocampus-head": {
+      "hra": [
+        "head_of_hippocampus"
+      ]
+    },
+    "hippocampus-body": {
+      "hra": [
+        "body_of_hippocampus"
+      ]
+    },
+    "hippocampus-tail": {
+      "hra": [
+        "tail_of_hippocampus"
+      ]
+    },
+    "amygdaloid-body": {
+      "hra": [
+        "amygdaloid_complex"
+      ]
+    },
+    "amygdala-lateral-nucleus": {
+      "hra": [
+        "lateral_nucleus"
+      ]
+    },
+    "amygdala-basal-nucleus": {
+      "hra": [
+        "basolateral_nucleus_basal_nucleus"
+      ]
+    },
+    "amygdala-accessory-basal-nucleus": {
+      "hra": [
+        "basomedial_nucleus_accessory_basal_nucleus"
+      ]
+    },
+    "amygdala-central-nucleus": {
+      "hra": [
+        "central_nuclear_group"
+      ]
+    },
+    "amygdala-medial-nucleus": {
+      "hra": [
+        "medial_nucleus"
+      ]
+    },
+    "amygdala-anterior-cortical-nucleus": {
+      "hra": [
+        "anterior_cortical_nucleus"
+      ]
+    },
+    "amygdala-posterior-cortical-nucleus": {
+      "hra": [
+        "posterior_cortical_nucleus"
+      ]
+    },
+    "anterior-amygdaloid-area": {
+      "hra": [
+        "anterior_amygdaloid_area"
+      ]
+    },
+    "amygdalohippocampal-area": {
+      "hra": [
+        "amygdalohippocampal_area"
+      ]
+    },
+    "septal-nuclei": {
+      "hra": [
+        "septal_nuclei"
+      ]
+    },
+    "bed-nucleus-stria-terminalis": {
+      "hra": [
+        "bed_nucleus_of_stria_terminalis"
+      ]
+    },
+    "crus-cerebri": {
+      "hra": [
+        "cerebral_peduncle_crus_cerebri"
+      ]
+    },
+    "midbrain-tegmentum": {
+      "hra": [
+        "midbrain_tegmentum"
+      ]
+    },
+    "substantia-nigra": {
+      "hra": [
+        "substantia_nigra"
+      ]
+    },
+    "red-nucleus": {
+      "hra": [
+        "red_nucleus"
+      ]
+    },
+    "superior-colliculus": {
+      "hra": [
+        "superior_colliculus"
+      ]
+    },
+    "inferior-colliculus": {
+      "hra": [
+        "inferior_colliculus"
+      ]
+    },
+    "pretectal-area": {
+      "hra": [
+        "pretectal_region"
+      ]
+    },
+    "basilar-pons": {
+      "hra": [
+        "basilar_part_of_pons"
+      ]
+    },
+    "pontine-tegmentum": {
+      "hra": [
+        "pontine_tegmentum"
+      ]
+    },
+    "medullary-pyramid": {
+      "hra": [
+        "pyramidal_part_of_medulla_oblongata"
+      ]
+    },
+    "inferior-olivary-nucleus": {
+      "hra": [
+        "inferior_olive"
+      ]
+    },
+    "medullary-tegmentum": {
+      "hra": [
+        "tegmentum_of_medulla_oblongata"
+      ]
+    },
+    "lateral-ventricle-frontal-horn": {
+      "hra": [
+        "anterior_horn_of_lateral_ventricle"
+      ]
+    },
+    "lateral-ventricle-body": {
+      "hra": [
+        "body_of_lateral_ventricle"
+      ]
+    },
+    "lateral-ventricle-atrium": {
+      "build": "ventricle-atrium"
+    },
+    "lateral-ventricle-occipital-horn": {
+      "hra": [
+        "posterior_horn_of_lateral_ventricle"
+      ]
+    },
+    "lateral-ventricle-temporal-horn": {
+      "hra": [
+        "inferior_horn_of_lateral_ventricle"
+      ]
+    },
+    "choroid-plexus": {
+      "build": "choroid-plexus"
+    },
+    "internal-carotid-artery": {
+      "bp3d": {
+        "left": [
+          "FJ1682M"
+        ],
+        "right": [
+          "FJ1682"
+        ]
+      }
+    },
+    "vertebral-artery": {
+      "bp3d": {
+        "left": [
+          "FJ1725M",
+          "FJ1657M"
+        ],
+        "right": [
+          "FJ1725",
+          "FJ1657"
+        ]
+      }
+    },
+    "anterior-cerebral-artery": {
+      "bp3d": {
+        "left": [
+          "FJ1654M",
+          "FJ1699M",
+          "FJ1676M",
+          "FJ1681M",
+          "FJ1696M",
+          "FJ1697M",
+          "FJ1698M",
+          "FJ1722M",
+          "FJ1671M"
+        ],
+        "right": [
+          "FJ1654",
+          "FJ1699",
+          "FJ1676",
+          "FJ1681",
+          "FJ1696",
+          "FJ1697",
+          "FJ1698",
+          "FJ1722",
+          "FJ1671"
+        ]
+      }
+    },
+    "middle-cerebral-artery": {
+      "bp3d": {
+        "left": [
+          "FJ1692M",
+          "FJ1660M",
+          "FJ1694M",
+          "FJ1718M",
+          "FJ1662M",
+          "FJ1663M",
+          "FJ1693M",
+          "FJ1717M",
+          "FJ1729M",
+          "FJ1673M"
+        ],
+        "right": [
+          "FJ1692",
+          "FJ1660",
+          "FJ1694",
+          "FJ1718",
+          "FJ1662",
+          "FJ1663",
+          "FJ1693",
+          "FJ1717",
+          "FJ1729",
+          "FJ1673"
+        ]
+      }
+    },
+    "posterior-communicating-artery": {
+      "bp3d": {
+        "left": [
+          "FJ1713M",
+          "FJ1679M"
+        ],
+        "right": [
+          "FJ1713",
+          "FJ1679"
+        ]
+      }
+    },
+    "posterior-cerebral-artery": {
+      "bp3d": {
+        "left": [
+          "FJ1723M",
+          "FJ1714M",
+          "FJ1675M",
+          "FJ1720M",
+          "FJ1721M",
+          "FJ1687M",
+          "FJ1661M",
+          "FJ1680M",
+          "FJ1691M",
+          "FJ1677M",
+          "FJ1678M",
+          "FJ1727M"
+        ],
+        "right": [
+          "FJ1723",
+          "FJ1714",
+          "FJ1675",
+          "FJ1720",
+          "FJ1721",
+          "FJ1687",
+          "FJ1661",
+          "FJ1680",
+          "FJ1691",
+          "FJ1677",
+          "FJ1678",
+          "FJ1727"
+        ]
+      }
+    },
+    "superior-cerebellar-artery": {
+      "bp3d": {
+        "left": [
+          "FJ1726M",
+          "FJ1683M",
+          "FJ1688M",
+          "FJ1728M"
+        ],
+        "right": [
+          "FJ1726",
+          "FJ1683",
+          "FJ1688",
+          "FJ1728"
+        ]
+      }
+    },
+    "anterior-inferior-cerebellar-artery": {
+      "bp3d": {
+        "left": [
+          "FJ1656M"
+        ],
+        "right": [
+          "FJ1656"
+        ]
+      }
+    },
+    "anterior-choroidal-artery": {
+      "bp3d": {
+        "left": [
+          "FJ1658M",
+          "FJ1674M"
+        ],
+        "right": [
+          "FJ1658",
+          "FJ1674"
+        ]
+      }
+    },
+    "transverse-sinus": {
+      "build": "sinus"
+    },
+    "sigmoid-sinus": {
+      "build": "sinus"
+    },
+    "olfactory-bulb": {
+      "build": "olfactory-bulb",
+      "hraHint": [
+        "olfactory_bulb"
+      ]
+    },
+    "olfactory-tract": {
+      "hra": [
+        "olfactory_tract"
+      ]
+    },
+    "retina": {
+      "bp3d": {
+        "left": [
+          "FJ1316"
+        ],
+        "right": [
+          "FJ1367"
+        ]
+      }
+    },
+    "optic-nerve": {
+      "bp3d": {
+        "left": [
+          "FJ1313",
+          "FJ1772"
+        ],
+        "right": [
+          "FJ1364",
+          "FJ1819"
+        ]
+      }
+    },
+    "optic-tract": {
+      "hra": [
+        "optic_tract"
+      ]
+    }
+  },
+  "midline": {
+    "dura-mater": {
+      "build": "dura"
+    },
+    "falx-cerebri": {
+      "build": "falx"
+    },
+    "tentorium-cerebelli": {
+      "build": "tentorium"
+    },
+    "superior-sagittal-sinus": {
+      "build": "sinus"
+    },
+    "inferior-sagittal-sinus": {
+      "build": "sinus"
+    },
+    "straight-sinus": {
+      "build": "sinus"
+    },
+    "confluence-of-sinuses": {
+      "build": "sinus"
+    },
+    "arachnoid-mater": {
+      "build": "arachnoid"
+    },
+    "subarachnoid-space": {
+      "build": "subarachnoid"
+    },
+    "pia-mater": {
+      "build": "pia"
+    },
+    "corpus-callosum": {
+      "hra": [
+        "corpus_callosum"
+      ]
+    },
+    "anterior-commissure": {
+      "hra": [
+        "anterior_commissure"
+      ]
+    },
+    "cerebellar-vermis": {
+      "hra": [
+        "cerebellar_vermis"
+      ]
+    },
+    "thalamus-midline-nuclei": {
+      "hra": [
+        "midline_nuclear_complex"
+      ]
+    },
+    "nucleus-reuniens": {
+      "hra": [
+        "reuniens_nucleus_medioventral_nucleus_of_thalamus"
+      ]
+    },
+    "pineal-gland": {
+      "hra": [
+        "pineal_body"
+      ]
+    },
+    "third-ventricle": {
+      "hra": [
+        "third_ventricle"
+      ]
+    },
+    "cerebral-aqueduct": {
+      "hra": [
+        "cerebral_aqueduct"
+      ]
+    },
+    "fourth-ventricle": {
+      "hra": [
+        "fourth_ventricle"
+      ]
+    },
+    "central-canal": {
+      "hra": [
+        "central_canal_of_medulla_oblongata"
+      ]
+    },
+    "basilar-artery": {
+      "bp3d": [
+        "FJ1672",
+        "FJ1684",
+        "FJ1684M",
+        "FJ1689",
+        "FJ1689M"
+      ]
+    },
+    "anterior-communicating-artery": {
+      "bp3d": [
+        "FJ1655"
+      ]
+    },
+    "optic-chiasm": {
+      "hraNode": "VH_F_optic_chiasm"
+    }
+  },
+  "registration": {
+    "$comment": "BodyParts3D structures matched to HRA nodes. `pairs` (centroids) and `surfaces` (left/right BodyParts3D gyri against the same-side HRA gyri) drive an affine fit and then a smooth non-rigid warp that carries BodyParts3D arteries and optic nerves onto the HRA brain.",
+    "pairs": [
+      {
+        "bp3d": [
+          "FJ1771",
+          "FJ1818"
+        ],
+        "hra": [
+          "VH_F_optic_chiasm"
+        ]
+      },
+      {
+        "bp3d": [
+          "FJ1734"
+        ],
+        "hra": [
+          "Allen_anterior_commissure_L",
+          "Allen_anterior_commissure_R"
+        ]
+      },
+      {
+        "bp3d": [
+          "FJ1738"
+        ],
+        "hra": [
+          "Allen_cerebral_aqueduct_L",
+          "Allen_cerebral_aqueduct_R"
+        ]
+      },
+      {
+        "bp3d": [
+          "FJ1773"
+        ],
+        "hra": [
+          "Allen_optic_tract_L"
+        ]
+      },
+      {
+        "bp3d": [
+          "FJ1820"
+        ],
+        "hra": [
+          "Allen_optic_tract_R"
+        ]
+      }
+    ],
+    "surfaces": [
+      {
+        "bp3d": {
+          "left": [
+            "FJ1833"
+          ],
+          "right": [
+            "FJ1834"
+          ]
+        },
+        "hra": [
+          "superior_frontal_gyrus"
+        ]
+      },
+      {
+        "bp3d": {
+          "left": [
+            "FJ1787"
+          ],
+          "right": [
+            "FJ1788"
+          ]
+        },
+        "hra": [
+          "middle_frontal_gyrus"
+        ]
+      },
+      {
+        "bp3d": {
+          "left": [
+            "FJ1744"
+          ],
+          "right": [
+            "FJ1745"
+          ]
+        },
+        "hra": [
+          "inferior_frontal_gyrus_opercular_part",
+          "inferior_frontal_gyrus_triangular_part"
+        ]
+      },
+      {
+        "bp3d": {
+          "left": [
+            "FJ1800"
+          ],
+          "right": [
+            "FJ1801"
+          ]
+        },
+        "hra": [
+          "primary_motor_cortex"
+        ]
+      },
+      {
+        "bp3d": {
+          "left": [
+            "FJ1797"
+          ],
+          "right": [
+            "FJ1798"
+          ]
+        },
+        "hra": [
+          "postcentral_gyrus"
+        ]
+      },
+      {
+        "bp3d": {
+          "left": [
+            "FJ1841"
+          ],
+          "right": [
+            "FJ1842"
+          ]
+        },
+        "hra": [
+          "supramarginal_gyrus"
+        ]
+      },
+      {
+        "bp3d": {
+          "left": [
+            "FJ1732"
+          ],
+          "right": [
+            "FJ1733"
+          ]
+        },
+        "hra": [
+          "angular_gyrus"
+        ]
+      },
+      {
+        "bp3d": {
+          "left": [
+            "FJ1835"
+          ],
+          "right": [
+            "FJ1836"
+          ]
+        },
+        "hra": [
+          "supraparietal_lobule"
+        ]
+      },
+      {
+        "bp3d": {
+          "left": [
+            "FJ1789"
+          ],
+          "right": [
+            "FJ1790"
+          ]
+        },
+        "hra": [
+          "middle_temporal_gyrus"
+        ]
+      },
+      {
+        "bp3d": {
+          "left": [
+            "FJ1746"
+          ],
+          "right": [
+            "FJ1747"
+          ]
+        },
+        "hra": [
+          "inferior_temporal_gyrus"
+        ]
+      },
+      {
+        "bp3d": {
+          "left": [
+            "FJ1783"
+          ],
+          "right": [
+            "FJ1784"
+          ]
+        },
+        "hra": [
+          "occipitotemporal_fusiform_gyrus_temporal_part",
+          "lateral_occipitotemporal_fusiform_gyrus_occipital_part"
+        ]
+      },
+      {
+        "bp3d": {
+          "left": [
+            "FJ1785"
+          ],
+          "right": [
+            "FJ1786"
+          ]
+        },
+        "hra": [
+          "anterior_parahippocampal_gyrus",
+          "posterior_parahippocampal_gyrus"
+        ]
+      },
+      {
+        "bp3d": {
+          "left": [
+            "FJ1739"
+          ],
+          "right": [
+            "FJ1740"
+          ]
+        },
+        "hra": [
+          "cingulate_gyrus_rostral_anterior_part",
+          "cingulate_gyrus_caudal_posterior_part",
+          "ingulo_parahippocampal_isthmus"
+        ]
+      },
+      {
+        "bp3d": {
+          "left": [
+            "FJ1748"
+          ],
+          "right": [
+            "FJ1749"
+          ]
+        },
+        "hra": [
+          "short_insular_gyri",
+          "long_insular_gyri"
+        ]
+      },
+      {
+        "bp3d": [
+          "FJ1781",
+          "FJ1830"
+        ],
+        "hra": [
+          "lateral_hemisphere_of_cerebellum",
+          "paravermis_of_cerebellum",
+          "cerebellar_vermis"
+        ]
+      },
+      {
+        "bp3d": [
+          "FJ1775",
+          "FJ1822"
+        ],
+        "hra": [
+          "basilar_part_of_pons",
+          "pontine_tegmentum"
+        ]
+      }
+    ]
+  }
+}

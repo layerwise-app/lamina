@@ -18,3 +18,7 @@ dist
 /playwright-report/
 /blob-report/
 /playwright/.cache/
+
+# Asset pipeline: raw downloads and intermediate builds stay out of git
+/pipeline/.sources/
+/pipeline/.work/

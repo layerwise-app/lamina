@@ -2,6 +2,11 @@
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
 @import './design-system.css';
+@import '@fontsource-variable/instrument-sans';
+@import '@fontsource-variable/source-serif-4';
+@import '@fontsource-variable/source-serif-4/opsz-italic.css';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import '@fontsource/ibm-plex-mono/500.css';
 
 @custom-variant dark (&:is(.dark *));
 
@@ -137,4 +142,175 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Lamina                                                                      */
+/* Fonts: Instrument Sans (labels, UI), Source Serif 4 (descriptions), IBM    */
+/* Plex Mono (numbers). All SIL Open Font License, self-hosted via Fontsource. */
+/* Colours mirror src/config/lamina.config.ts (theme).                         */
+/* -------------------------------------------------------------------------- */
+
+
+:root {
+  --font-body: 'Instrument Sans Variable', system-ui, sans-serif;
+  --font-display: 'Instrument Sans Variable', system-ui, sans-serif;
+  --font-code: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
+  --font-serif: 'Source Serif 4 Variable', Georgia, serif;
+  --radius: 0.375rem;
+
+  /* light theme (reading and printing) */
+  --background: #f4f6f8;
+  --foreground: #18202b;
+  --card: #fbfcfd;
+  --card-foreground: #18202b;
+  --popover: #fbfcfd;
+  --popover-foreground: #18202b;
+  --primary: #1d2430;
+  --primary-foreground: #f4f6f8;
+  --secondary: #e7ebf0;
+  --secondary-foreground: #18202b;
+  --muted: #e7ebf0;
+  --muted-foreground: #4f5b6a;
+  --accent: #e3e8ee;
+  --accent-foreground: #18202b;
+  --border: rgba(24, 32, 43, 0.14);
+  --input: rgba(24, 32, 43, 0.2);
+  --ring: #8a6100;
+  --lm-viewport: #dfe4ea;
+  --lm-viewport-edge: #c6ced8;
+  --lm-panel: rgba(250, 251, 252, 0.93);
+  --lm-line: rgba(24, 32, 43, 0.13);
+  --lm-accent: #8a6100;
+  --lm-accent-soft: rgba(138, 97, 0, 0.12);
+  --lm-ink: #18202b;
+  --lm-muted: #4f5b6a;
+  --lm-artery: #b3141c;
+  --lm-vein: #4d3f99;
+  --lm-csf: #127f94;
+  --lm-nerve: #8a7400;
+}
+
+.dark {
+  --background: #141a23;
+  --foreground: #e8ecf1;
+  --card: #1b222d;
+  --card-foreground: #e8ecf1;
+  --popover: #1b222d;
+  --popover-foreground: #e8ecf1;
+  --primary: #e8ecf1;
+  --primary-foreground: #141a23;
+  --secondary: #242c38;
+  --secondary-foreground: #e8ecf1;
+  --muted: #242c38;
+  --muted-foreground: #a3aebb;
+  --accent: #2a3340;
+  --accent-foreground: #e8ecf1;
+  --border: rgba(232, 236, 241, 0.12);
+  --input: rgba(232, 236, 241, 0.18);
+  --ring: #e9c46a;
+  --lm-viewport: #1d2430;
+  --lm-viewport-edge: #10151c;
+  --lm-panel: rgba(23, 29, 38, 0.88);
+  --lm-line: rgba(232, 236, 241, 0.12);
+  --lm-accent: #e9c46a;
+  --lm-accent-soft: rgba(233, 196, 106, 0.14);
+  --lm-ink: #e8ecf1;
+  --lm-muted: #a3aebb;
+  --lm-artery: #ef5a5f;
+  --lm-vein: #a99cf0;
+  --lm-csf: #7fd6e6;
+  --lm-nerve: #efe3a8;
+}
+
+@theme inline {
+  --font-serif: var(--font-serif);
+  --color-lm-accent: var(--lm-accent);
+  --color-lm-accent-soft: var(--lm-accent-soft);
+  --color-lm-panel: var(--lm-panel);
+  --color-lm-line: var(--lm-line);
+  --color-lm-ink: var(--lm-ink);
+  --color-lm-muted: var(--lm-muted);
+  --color-lm-artery: var(--lm-artery);
+  --color-lm-vein: var(--lm-vein);
+  --color-lm-csf: var(--lm-csf);
+  --color-lm-nerve: var(--lm-nerve);
+}
+
+@layer base {
+  body {
+    font-feature-settings: 'ss01', 'cv11';
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--lm-accent) !important;
+    outline-offset: 2px;
+  }
+}
+
+.lm-viewport {
+  background:
+    radial-gradient(120% 90% at 50% 42%, var(--lm-viewport) 0%, var(--lm-viewport-edge) 100%);
+}
+
+.lm-panel {
+  background: var(--lm-panel);
+  border: 1px solid var(--lm-line);
+  backdrop-filter: blur(14px) saturate(1.1);
+  -webkit-backdrop-filter: blur(14px) saturate(1.1);
+}
+
+.lm-serif {
+  font-family: var(--font-serif);
+  font-optical-sizing: auto;
+}
+
+.lm-num {
+  font-family: var(--font-code);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.lm-eyebrow {
+  font-size: 0.6875rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--lm-muted);
+  font-weight: 560;
+}
+
+.lm-canvas-fade {
+  transition: opacity 160ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media print {
+  .lm-no-print {
+    display: none !important;
+  }
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+}
+
+/* Chart series (validated for colour-vision deficiency on both panel surfaces) */
+:root {
+  --lm-series-ao: #c0302f;
+  --lm-series-lv: #0e8570;
+  --lm-series-la: #5a52c4;
+}
+.dark {
+  --lm-series-ao: #ec5b5f;
+  --lm-series-lv: #36a88f;
+  --lm-series-la: #8f8cf0;
 }
