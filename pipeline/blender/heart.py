@@ -21,6 +21,9 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import *  # noqa: E402,F401,F403
+from heart_parts import (Ring, chordae_set, circ_mean, flat_tube, perp, plane_basis, purkinje_tree,  # noqa: E402
+                         semilunar_valve as build_semilunar, tree_tubes, unit, worley3, wrap_after)
+from heart_parts import av_valve as build_av  # noqa: E402
 
 SRC, MANIFEST, STRUCTURES, OUT = script_args()[:4]
 BP3D = os.path.join(SRC, 'bp3d')
@@ -376,6 +379,56 @@ F_skel = np.minimum(F_skel, grid.sphere(left_trigone, 2.6))
 landmarks = {'rightTrigone': right_trigone, 'leftTrigone': left_trigone}
 
 # ---------------------------------------------------------------------------
+# Valves rebuilt as smooth parametric leaflets and cusps on the measured annuli
+# (the BodyParts3D leaflets only place them: their angles, size and depth)
+# ---------------------------------------------------------------------------
+
+def angle_about(c, n, P):
+    e1, e2 = plane_basis(n)
+    rel = np.asarray(P) - c
+    return circ_mean(np.arctan2(rel @ e2, rel @ e1))
+
+
+ring_m = Ring(rings['mitral'], valves['mitral']['center'], valves['mitral']['axis'])
+th_ant = angle_about(ring_m.c, ring_m.n, S('heart.mitral.anterior-cusp')[0])
+half = math.radians(64.0)  # the anterior leaflet holds about a third of the annulus
+leaflets = build_av(ring_m, valves['mitral']['radius'],
+                    [('heart.mitral.anterior-cusp', th_ant - half, th_ant + half),
+                     ('heart.mitral.posterior-cusp', th_ant + half, th_ant - half + 2 * math.pi)],
+                    'line', depth=4.8, scallops=('heart.mitral.posterior-cusp',))
+ring_t = Ring(rings['tricuspid'], valves['tricuspid']['center'], valves['tricuspid']['axis'])
+ta = sorted([(m, angle_about(ring_t.c, ring_t.n, S(m)[0])) for m in tricuspid_ids], key=lambda x: x[1])
+t_ang = [a for _, a in ta]
+t_comm = [(t_ang[i] + wrap_after(t_ang[(i + 1) % 3], t_ang[i])) / 2 for i in range(3)]
+tri_spans = []
+for i, (m, _) in enumerate(ta):
+    t0 = t_comm[i - 1]
+    tri_spans.append((m, t0, wrap_after(t_comm[i], t0)))
+leaflets.update(build_av(ring_t, valves['tricuspid']['radius'], tri_spans, 'point', depth=4.2))
+
+
+def cusp_frame(v, parts):
+    allV = np.concatenate(parts)
+    h = (allV - v['center']) @ v['axis']
+    z0 = float(np.percentile(h, 4))
+    hc = float(np.clip(np.percentile(h, 97) - z0, 0.7 * v['radius'], 1.1 * v['radius']))
+    v['z0'], v['hc'] = z0, hc
+    return z0, hc
+
+
+ao_v, pv_v = valves['aortic'], valves['pulmonary']
+z0, hc = cusp_frame(ao_v, [S(m)[0] for m in aortic_ids])
+ao_angles = [(m, angle_about(ao_v['center'], ao_v['axis'], S(m)[0])) for m in aortic_ids]
+cusps, ao_v['commissures'] = build_semilunar(ao_v['center'], ao_v['axis'], ao_v['radius'], ao_angles, z0, hc)
+ao_v['cuspAngles'] = dict(ao_angles)
+pv_parts = [load_elements([e]) for e in manifest['heart.pulmonary-valve']['bp3d']]
+z0, hc = cusp_frame(pv_v, [P for P, _ in pv_parts])
+pv_angles = [(f'p{i}', angle_about(pv_v['center'], pv_v['axis'], P)) for i, (P, _) in enumerate(pv_parts)]
+pv_cusps, pv_v['commissures'] = build_semilunar(pv_v['center'], pv_v['axis'], pv_v['radius'], pv_angles, z0, hc)
+pv_v['cuspAngles'] = dict(pv_angles)
+log('valves rebuilt: mitral', len(leaflets) - 3, 'tricuspid 3, aortic', len(cusps), 'pulmonary', len(pv_cusps))
+
+# ---------------------------------------------------------------------------
 # Ventricular myocardium
 # ---------------------------------------------------------------------------
 
@@ -388,7 +441,9 @@ U_outer = U.copy()
 valve_cuts = np.full(grid.shape, grid.band, dtype=np.float32)
 for k, v in valves.items():
     away = v['axis']
-    valve_cuts = np.minimum(valve_cuts, grid.cylinder(v['center'], away, v['radius'] * 0.98, -1.5, 45.0))
+    # the AV orifices open slightly wider than the annulus, so no muscle rim overlaps the leaflets
+    rr = 1.04 if k in ('mitral', 'tricuspid') else 0.98
+    valve_cuts = np.minimum(valve_cuts, grid.cylinder(v['center'], away, v['radius'] * rr, -1.5, 45.0))
 
 ENDO = 1.0
 
@@ -438,15 +493,53 @@ H = union(H, A_solid)
 del A_solid
 main_groove_ids = ['heart.coronary.left-main', 'heart.coronary.rca', 'heart.coronary.circumflex', 'heart.coronary.lad',
                    'heart.coronary.posterior-interventricular', 'heart.vein.great-cardiac', 'heart.vein.middle-cardiac', 'heart.coronary-sinus']
-D_main = grid.sdf(*join_arrays([S(m) for m in main_groove_ids]))
-groove = subtract(closing(grid, H, 6.0), H)
-sleeve = intersect(D_main - 1.8, H - 3.2)
-F_fat = union(groove, sleeve)
-F_fat = blur(F_fat, 2, passes=2)
-F_fat = intersect(F_fat, H - 5.5)
-F_fat = subtract(F_fat, H, D['cor'], D['ao'], D['pt'], D['cav_v'], D['pv'], D['la'], D['ra'])
-del D_main, groove, sleeve
+branch_ids = ['heart.coronary.diagonal', 'heart.coronary.right-marginal', 'heart.coronary.conus', 'heart.vein.right-marginal']
+D_main = np.maximum(grid.sdf(*join_arrays([S(m) for m in main_groove_ids])), 0)
+D_branch = np.maximum(grid.sdf(*join_arrays([S(m) for m in branch_ids if m in src])), 0)
+# fat thins from the base (atrioventricular groove) towards the apex
+ax_x, ax_y, ax_z = grid.point_coords()
+L_ax = float((valves['mitral']['center'] - lv_apex_cav) @ lv_axis)
+axial = ((ax_x[:, None, None] - lv_apex_cav[0]) * lv_axis[0] + (ax_y[None, :, None] - lv_apex_cav[1]) * lv_axis[1]
+         + (ax_z[None, None, :] - lv_apex_cav[2]) * lv_axis[2]) / L_ax
+taper = np.clip(axial, 0, 1).astype(np.float32)
+del axial
 
+
+def smax(a, b, k):
+    return -smooth_union(-a, -b, k)
+
+
+# Fat lies in bands along the groove vessels (atrioventricular and interventricular), widest and
+# thickest at the base and thinning towards the apex, with narrower strips along their branches.
+# Each band is a slab over the epicardial surface that ends in a rounded edge, so the fat reads as
+# padded tissue with a defined border rather than a film fading into the wall.
+W_main = 3.5 + 5.0 * taper ** 1.5
+T_main = 1.6 + 2.4 * taper
+W_br = 2.0 + 1.6 * taper
+T_br = 1.5 + 1.0 * taper
+# measured from a smoothed wall, so small bumps in the muscle do not break the slab into crumbs
+Hs = blur(H, 2, passes=2)
+band_main = smax(D_main - W_main, Hs - T_main, 1.6)
+band_br = smax(D_branch - W_br, Hs - T_br, 1.0)
+del Hs
+del D_branch, W_br, T_br
+F_fat = smooth_union(band_main, band_br, 1.2)
+del band_main, band_br
+# the grooves fill level with the walls on either side, but only near their vessels
+groove = np.maximum(closing(grid, H, 6.0), D_main - (W_main + 1.5))
+F_fat = np.minimum(F_fat, groove)
+del groove, D_main, W_main, T_main, taper
+# outside the heart wall (overlapping it slightly so no seam opens at the border)
+F_fat = smax(F_fat, -(H + 0.4), 0.8)
+F_fat = blur(F_fat, 1, passes=2)
+F_fat = subtract(F_fat, D['cor'] + 0.1, D['ao'], D['pt'], D['cav_v'], D['pv'], D['la'], D['ra'])
+# lobules: shallow creases between 4 mm lobules
+near = np.where(np.abs(F_fat) < 2.4)
+Pn = np.stack([ax_x[near[0]], ax_y[near[1]], ax_z[near[2]]], axis=1)
+f1, f2 = worley3(Pn, 4.2, seed=11)
+crease = 1.0 - np.clip((f2 - f1) / 1.1, 0, 1)
+F_fat[near] += (0.42 * crease ** 1.5 + 0.1 * (f1 / 4.2)).astype(np.float32)
+del near, Pn, f1, f2, crease
 E = blur(union(H, F_fat, D['cor'] - 0.15), 3, passes=2)
 EPI = 1.0
 F_epi = subtract(np.maximum(E - EPI, -E), D['ao'], D['pt'], D['cav_v'], D['pv'])
@@ -489,8 +582,8 @@ def add_mesh(mid, V, T, target=None):
     return o
 
 
-def field_mesh(mid, F, target, smooth=2):
-    V, T = grid.to_mesh(F, 0.0, smooth=smooth)
+def field_mesh(mid, F, target, smooth=2, min_faces=60):
+    V, T = grid.to_mesh(F, 0.0, smooth=smooth, min_faces=min_faces)
     return add_mesh(mid, V, T, target)
 
 
@@ -500,12 +593,72 @@ field_mesh('heart.septum.muscular', F_sep, 26000)
 field_mesh('heart.la.wall', F_law, 30000)
 field_mesh('heart.ra.wall', F_raw, 30000)
 field_mesh('heart.endocardium', F_endo, 60000, smooth=1)
-field_mesh('heart.epicardial-fat', F_fat, 40000)
+field_mesh('heart.epicardial-fat', F_fat, 90000, smooth=3, min_faces=1500)
 field_mesh('heart.epicardium', F_epi, 50000, smooth=1)
 field_mesh('heart.pericardium.serous-parietal', F_ser, 26000, smooth=1)
 field_mesh('heart.pericardium.fibrous', F_fib, 26000, smooth=1)
 field_mesh('heart.fibrous-skeleton', F_skel, 14000)
 del F_fat, F_epi, F_ser, F_fib
+
+# ---------------------------------------------------------------------------
+# Arterial roots: hollow walls with the three sinuses of Valsalva, open at the
+# valve, and the coronary ostia in the aortic sinuses
+# ---------------------------------------------------------------------------
+
+def coronary_ostium(mid, v):
+    """Where a coronary artery leaves the aortic root: its vertex nearest the root axis."""
+    Vc = S(mid)[0]
+    rel = Vc - v['center']
+    h = rel @ v['axis']
+    r = np.linalg.norm(rel - np.outer(h, v['axis']), axis=1)
+    p = Vc[np.argmin(r + np.abs(h - (v['z0'] + 0.55 * v['hc'])) * 0.5)]
+    return p
+
+
+def arterial_root(mid, v, wall, ostia=()):
+    c, n, R = v['center'], v['axis'], v['radius']
+    e1, e2 = plane_basis(n)
+    root = grid.sdf(*S(mid))
+    for th in v['cuspAngles'].values():
+        r = math.cos(th) * e1 + math.sin(th) * e2
+        root = smooth_union(root, grid.sphere(c + r * R * 0.42 + n * (v['z0'] + 0.48 * v['hc']), R * 0.74), 2.5)
+    shell = np.maximum(root, -(root + wall))
+    shell = subtract(shell, grid.mask_halfspace(c + n * (v['z0'] - 0.2), n))
+    found = {}
+    for key, cid, rad in ostia:
+        p = coronary_ostium(cid, v)
+        rel = p - c
+        h = float(np.clip(rel @ n, v['z0'] + 0.35 * v['hc'], v['z0'] + 0.8 * v['hc']))
+        d = unit(perp(rel, n))
+        o = c + n * h + d * (R * 1.05)
+        shell = subtract(shell, grid.capsule(o - d * 6.0, o + d * 6.0, rad))
+        found[key] = o
+        log('ostium', key, 'offset from artery', round(float(np.linalg.norm(p - o)), 1), 'mm')
+    field_mesh(mid, shell, 20000, smooth=1)
+    return found
+
+
+ostia = arterial_root('heart.aorta.ascending', ao_v, 1.7, [('left', 'heart.coronary.left-main', 2.1), ('right', 'heart.coronary.rca', 1.8)])
+landmarks.update({f'ostium.{k}': p for k, p in ostia.items()})
+# each artery now leaves its sinus through the ostium: a short trunk from the wall to the artery
+for key, cid, rad in (('left', 'heart.coronary.left-main', 2.0), ('right', 'heart.coronary.rca', 1.7)):
+    Vc, Tc = src[cid]
+    p = coronary_ostium(cid, ao_v)
+    q = Vc[np.linalg.norm(Vc - p, axis=1) < 3.5].mean(axis=0) if (np.linalg.norm(Vc - p, axis=1) < 3.5).sum() > 3 else p
+    o = ostia[key]
+    d = unit(perp(o - ao_v['center'], ao_v['axis']))
+    P = resample_polyline(catmull_rom([o + d * 0.4, o + d * 3.0, q], 8), 0.8)
+    src[cid] = join_arrays([(Vc, Tc), tube(smooth_polyline(P, 2), rad, sides=16)])
+arterial_root('heart.pulmonary-trunk', pv_v, 1.2)
+
+# Valve leaflets and cusps, closed (base) and open (shape key)
+for mid, lf in list(leaflets.items()) + list(cusps.items()):
+    Vc, Tv, Vo = lf.mesh()
+    add_shape_key(add_mesh(mid, Vc, Tv), 'open', Vo)
+pv_meshes = [lf.mesh() for lf in pv_cusps.values()]
+Vc, Tv = join_arrays([(a, t) for a, t, _ in pv_meshes])
+Vo, _ = join_arrays([(o, t) for _, t, o in pv_meshes])
+add_shape_key(add_mesh('heart.pulmonary-valve', Vc, Tv), 'open', Vo)
 
 for mid in src:
     if mid in objects:
@@ -541,19 +694,31 @@ def tubes(parts):
     return join_arrays(parts)
 
 
-# Sinuatrial node: anterolateral SVC–RA junction, subepicardial, along the crista terminalis
+# Sinuatrial node: a crescent in the sulcus terminalis at the SVC–RA junction,
+# subepicardial, curving from anteromedial to lateral and tailing down the crista terminalis
 Vsvc = S('heart.svc')[0]
 svc_low = Vsvc[Vsvc[:, 2] <= np.percentile(Vsvc[:, 2], 8)].mean(axis=0)
 Vivc = S('heart.ivc')[0]
 ivc_top = Vivc[Vivc[:, 2] >= np.percentile(Vivc[:, 2], 92)].mean(axis=0)
-anterolateral = normalize(np.array([-0.75, -0.65, 0.0]))
-sa_head = svc_low + anterolateral * 9.0
-sa_tail = sa_head + normalize(ivc_top - svc_low) * 14.0
-sa_pts = project_to_surface(bvh_raw, resample_polyline(np.array([sa_head, (sa_head + sa_tail) / 2, sa_tail]), 1.0), -1.2)
-sa_pts = smooth_polyline(sa_pts, 2)
-r_sa = np.linspace(2.4, 1.1, len(sa_pts))
-sa_mesh = tube(sa_pts, r_sa, sides=12)
-landmarks['saNode'] = sa_pts[0]
+_, svc_axes, _ = principal_axes(Vsvc)
+svc_up = svc_axes[0] if svc_axes[0][2] > 0 else -svc_axes[0]
+svc_base = Vsvc[(Vsvc - svc_low) @ svc_up < 6.0]
+svc_r = float(np.median(np.linalg.norm(perp(svc_base - svc_low, svc_up), axis=1)))
+
+
+def around_svc(d, h):
+    return svc_low + unit(perp(np.asarray(d, dtype=np.float64), svc_up)) * (svc_r + 0.5) + svc_up * h
+
+
+crista = unit(ivc_top - svc_low)
+sa_ctrl = [around_svc([0.3, -1.0, 0.0], 3.0), around_svc([-0.7, -0.75, 0.0], 0.8), around_svc([-1.0, -0.15, 0.0], -3.0)]
+sa_ctrl.append(sa_ctrl[-1] + crista * 9.0)
+sa_pts = resample_polyline(catmull_rom(sa_ctrl, 10), 0.8)
+sa_pts = smooth_polyline(project_to_surface(bvh_raw, sa_pts, -1.0), 3)
+sa_nrm = np.array([np.array(bvh_raw.find_nearest(Vector(p))[1]) for p in sa_pts])
+s_sa = np.linspace(0, 1, len(sa_pts))
+sa_mesh = flat_tube(sa_pts, sa_nrm, 0.35 + 2.4 * np.sin(np.pi * s_sa ** 0.8) ** 0.9, 0.3 + 0.8 * np.sin(np.pi * s_sa) ** 0.6)
+landmarks['saNode'] = sa_pts[len(sa_pts) // 4]
 
 # Coronary sinus ostium: CS vertex nearest the RA cavity
 Vcs = S('heart.coronary-sinus')[0]
@@ -561,89 +726,92 @@ cs_ost = Vcs[np.argmin([bvh_ra.find_nearest(Vector(p))[3] for p in Vcs])]
 sept = valves['tricuspid']['leaflets']['heart.tricuspid.septal-cusp']['annulus']
 ao_c = valves['aortic']['center']
 sept_ant = sept[np.argmin(np.linalg.norm(sept - ao_c, axis=1))]
+# Atrioventricular node: a small flat oval at the apex of the triangle of Koch, near the central fibrous body
 av_c = cs_ost + 0.72 * (sept_ant - cs_ost)
-av_c = project_to_surface(bvh_ra, [av_c], 1.6)[0]
-av_dir = normalize(sept_ant - cs_ost)
-av_side = normalize(np.cross(av_dir, valves['tricuspid']['axis']))
-av_mesh = ellipsoid(av_c, np.array([av_side, normalize(np.cross(av_dir, av_side)), av_dir]), [2.2, 1.4, 4.0])
+av_c = project_to_surface(bvh_ra, [av_c], 1.0)[0]
+av_n = unit(np.array(bvh_ra.find_nearest(Vector(av_c))[1]))
+av_dir = unit(perp(sept_ant - cs_ost, av_n))
+av_mesh = ellipsoid(av_c, np.array([np.cross(av_n, av_dir), av_n, av_dir]), [2.2, 1.0, 3.3])
 landmarks['avNode'] = av_c
 landmarks['csOstium'] = cs_ost
 
-# Septal crest under the membranous septum: septum vertex closest to the aortic valve
-crest = Vsep[np.argmin(np.linalg.norm(Vsep - ao_c, axis=1))]
-his_pts = resample_polyline(catmull_rom([av_c, right_trigone, crest], 8), 1.0)
-his_mesh = tube(smooth_polyline(his_pts, 2), 1.15, sides=10)
+# Bundle of His: from the AV node through the central fibrous body to the crest of the muscular septum
+Vsep_crest = Vsep[np.argmin(np.linalg.norm(Vsep - ao_c, axis=1))]
+crest = Vsep_crest
+his_pts = smooth_polyline(resample_polyline(catmull_rom([av_c, right_trigone, crest], 8), 0.8), 2)
+his_mesh = tube(his_pts, np.linspace(1.0, 0.85, len(his_pts)), sides=12)
 landmarks['hisEnd'] = crest
 
-# Bundle branches
+# Left bundle: a short broad trunk down the LV septal surface that splits into
+# anterior and posterior fascicles (to the papillary muscles) and a septal fascicle
 lv_sep_dir = normalize(C['rv'] - C['lv'])
+lv_side = normalize(np.cross(lv_axis, lv_sep_dir))
+
+
 def lv_septal_point(frac, lateral):
     p = valves['mitral']['center'] + (lv_apex_cav - valves['mitral']['center']) * frac
-    side = normalize(np.cross(lv_axis, lv_sep_dir))
-    return p + lv_sep_dir * 30.0 + side * lateral
+    return p + lv_sep_dir * 30.0 + lv_side * lateral
+
 
 Vpa = S('heart.lv.papillary.anterior')[0]
 Vpp = S('heart.lv.papillary.posterior')[0]
-pa_base = Vpa[np.argmin((Vpa - lv_apex_cav) @ -lv_axis * -1)] if len(Vpa) else lv_apex_cav
 pa_base = Vpa[np.argmin(np.linalg.norm(Vpa - lv_apex_cav, axis=1))]
 pp_base = Vpp[np.argmin(np.linalg.norm(Vpp - lv_apex_cav, axis=1))]
-lbb_parts, lbb_ends = [], []
-for target in [pa_base, pp_base, lv_septal_point(0.82, 0.0)]:
-    mid_pt = lv_septal_point(0.35, 0.0)
-    P = surface_path(bvh_lv, [crest, mid_pt, target], 1.4)
-    r = np.linspace(1.1, 0.55, len(P))
-    lbb_parts.append(tube(P, r, sides=8))
-    lbb_ends.append(P[-1])
-# fan: extra thin fascicles
-for frac, lat in [(0.5, -12), (0.55, 12), (0.65, -6), (0.7, 6)]:
-    P = surface_path(bvh_lv, [crest, lv_septal_point(0.25, lat * 0.4), lv_septal_point(frac, lat)], 1.4)
-    lbb_parts.append(tube(P, np.linspace(0.8, 0.4, len(P)), sides=6))
-    lbb_ends.append(P[-1])
-lbb_mesh = tubes(lbb_parts)
+ant_sign = 1.0 if (pa_base - valves['mitral']['center']) @ lv_side > 0 else -1.0
+lbb_split = project_to_surface(bvh_lv, [lv_septal_point(0.24, 0.0)], 1.2)[0]
+lbb_trunk = surface_path(bvh_lv, [crest, lv_septal_point(0.12, 0.0), lbb_split], 1.2)
+lbb_ant = surface_path(bvh_lv, [lbb_split, lv_septal_point(0.45, 10.0 * ant_sign), pa_base], 1.2)
+lbb_post = surface_path(bvh_lv, [lbb_split, lv_septal_point(0.45, -10.0 * ant_sign), pp_base], 1.2)
+lbb_sept = surface_path(bvh_lv, [lbb_split, lv_septal_point(0.62, 0.0)], 1.2)
+lbb_mesh = join_arrays([
+    tube(lbb_trunk, np.linspace(1.05, 0.85, len(lbb_trunk)), sides=10),
+    tube(lbb_ant, np.linspace(0.8, 0.42, len(lbb_ant)), sides=8),
+    tube(lbb_post, np.linspace(0.8, 0.42, len(lbb_post)), sides=8),
+    tube(lbb_sept, np.linspace(0.62, 0.36, len(lbb_sept)), sides=8),
+])
 
+# Right bundle: down the RV septal surface, across the moderator band to the anterior papillary muscle
 Vra_pap = S('heart.rv.papillary.anterior')[0]
 rv_pa_base = Vra_pap[np.argmin(np.linalg.norm(Vra_pap - rv_apex_cav, axis=1))]
-rv_sep_dir = -lv_sep_dir
-# Moderator band: from the RV septal surface (mid-level) to the anterior papillary muscle base
 mb_sept = valves['tricuspid']['center'] + (rv_apex_cav - valves['tricuspid']['center']) * 0.55
 mb_sept = project_to_surface(bvh_rv, [mb_sept + lv_sep_dir * 25.0], -0.5)[0]
 mb_pts = resample_polyline(catmull_rom([mb_sept, (mb_sept + rv_pa_base) / 2 + rv_axis * 2.0, rv_pa_base], 8), 1.0)
 mb_mesh = tube(mb_pts, np.concatenate([np.linspace(3.2, 2.2, len(mb_pts) // 2), np.linspace(2.2, 2.8, len(mb_pts) - len(mb_pts) // 2)]), sides=14)
 rbb_a = surface_path(bvh_rv, [crest, (crest + mb_sept) / 2 + lv_sep_dir * 5.0, mb_sept], 1.0)
-rbb_pts = np.vstack([rbb_a, mb_pts[1:]])
-rbb_mesh = tube(smooth_polyline(rbb_pts, 2), 0.75, sides=8)
+rbb_pts = smooth_polyline(np.vstack([rbb_a, mb_pts[1:]]), 2)
+rbb_mesh = tube(rbb_pts, np.linspace(0.7, 0.5, len(rbb_pts)), sides=8)
 landmarks['moderatorBand'] = mb_pts[len(mb_pts) // 2]
 
-# Purkinje network: subendocardial web over the lower two thirds of both ventricles
+# Purkinje network: a branching tree of fine fibres grown under the endocardium of
+# both ventricles from the fascicles (LV) and the moderator band and right bundle (RV)
 rng = np.random.default_rng(7)
 
-def purkinje(bvh, Vcav, axis, base_c, apex, n, seeds):
+
+def attractors(Vcav, axis, base_c, apex, avoid, spacing=4.0, top=0.82):
     h = (Vcav - apex) @ axis
     L = (base_c - apex) @ axis
-    cand = Vcav[h < 0.72 * L]
-    idx = rng.choice(len(cand), size=min(n, len(cand)), replace=False)
-    P = cand[idx]
-    # thin out points closer than 4 mm
+    cand = Vcav[h < top * L]
+    for a in avoid:
+        cand = cand[np.linalg.norm(cand - a, axis=1) > 16.0]
+    cand = cand[rng.permutation(len(cand))]
     keep = []
-    for p in P:
-        if all(np.linalg.norm(p - q) > 4.0 for q in keep):
+    for p in cand:
+        if all(np.linalg.norm(p - q) > spacing for q in keep[-400:]):
             keep.append(p)
-    P = np.array(keep + list(seeds))
-    kd = kd_from_points(P)
-    parts, seen = [], set()
-    for i, p in enumerate(P):
-        for (q, j, d) in kd.find_n(p, 4)[1:]:
-            key = (min(i, j), max(i, j))
-            if key in seen or d > 14.0:
-                continue
-            seen.add(key)
-            seg = project_to_surface(bvh, resample_polyline(np.array([p, np.array(q)]), 1.6), 0.9)
-            parts.append(tube(seg, 0.32, sides=5, caps=False))
-    return parts
+    return np.array(keep)
 
-pk_parts = purkinje(bvh_lv, Vlv, lv_axis, valves['mitral']['center'], lv_apex_cav, 260, lbb_ends)
-pk_parts += purkinje(bvh_rv, Vrv, rv_axis, valves['tricuspid']['center'], rv_apex_cav, 160, [mb_pts[-1]])
-pk_mesh = tubes(pk_parts)
+
+lv_roots = [lbb_ant[len(lbb_ant) // 2], lbb_ant[-1], lbb_post[len(lbb_post) // 2], lbb_post[-1], lbb_sept[-1]]
+rv_roots = [mb_pts[-1], rbb_a[int(len(rbb_a) * 0.75)], rbb_a[-1]]
+pk_parts = []
+for bvh, Vcav, axis, base_c, apex, roots_, avoid in (
+        (bvh_lv, Vlv, lv_axis, valves['mitral']['center'], lv_apex_cav, lv_roots, [valves['aortic']['center']]),
+        (bvh_rv, Vrv, rv_axis, valves['tricuspid']['center'], rv_apex_cav, rv_roots, [valves['pulmonary']['center']])):
+    A_pts = attractors(Vcav, axis, base_c, apex, avoid)
+    nodes, parent = purkinje_tree(bvh, A_pts, project_to_surface(bvh, roots_, 0.7), offset=0.7)
+    log('purkinje', len(A_pts), 'attractors ->', len(nodes), 'nodes')
+    pk_parts.append(tree_tubes(nodes, parent))
+pk_mesh = join_arrays(pk_parts)
 
 add_mesh('heart.conduction.sa-node', *sa_mesh)
 add_mesh('heart.conduction.av-node', *av_mesh)
@@ -654,7 +822,8 @@ add_mesh('heart.conduction.purkinje', *pk_mesh)
 add_mesh('heart.septomarginal-trabecula', *mb_mesh)
 
 # ---------------------------------------------------------------------------
-# Chordae tendineae: papillary tips -> free edges of the AV leaflets
+# Chordae tendineae: smooth tapering cords from the papillary tips to the free
+# edges (paired, splitting near the leaflet) and to the leaflet undersurfaces
 # ---------------------------------------------------------------------------
 
 def tips(pap_id, axis):
@@ -663,116 +832,32 @@ def tips(pap_id, axis):
     return Vp[h >= np.percentile(h, 94)].mean(axis=0)
 
 
-def free_edge(mid, v, n=12):
-    fe = v['leaflets'][mid]['free']
-    if len(fe) >= 3:
-        pick = np.linspace(0, len(fe) - 1, min(n, len(fe))).astype(int)
-        return fe[pick]
-    Vl = src[mid][0]
-    h = (Vl - v['center']) @ v['axis']
-    rel = Vl - v['center']
-    rel -= np.outer(rel @ v['axis'], v['axis'])
-    # free edge: lowest (most ventricular) vertices of the sheet
-    low = Vl[h <= np.percentile(h, 12)]
-    order = np.argsort(np.arctan2(*(low[:, :2] - v['center'][:2]).T))
-    low = low[order]
-    pick = np.linspace(0, len(low) - 1, n).astype(int)
-    return low[pick]
+def attachments(edge_u, struts):
+    out = []
+    for mid, us in edge_u.items():
+        lf = leaflets[mid]
+        out += [(lf.underside(u, 0.96, 'closed', 0.15), lf.underside(u, 0.96, 'open', 0.15), 'edge') for u in us]
+    for mid, uvs in struts.items():
+        lf = leaflets[mid]
+        out += [(lf.underside(u, v, 'closed', 0.15), lf.underside(u, v, 'open', 0.15), 'strut') for u, v in uvs]
+    return out
 
 
-def chordae(leaflet_ids, pap_ids, v):
-    tip_pts = [tips(p, v['axis']) for p in pap_ids]
-    segs = []
-    for lid in leaflet_ids:
-        for q in free_edge(lid, v):
-            t = tip_pts[int(np.argmin([np.linalg.norm(q - tp) for tp in tip_pts]))]
-            segs.append((t, q, lid))
-    return segs
-
-
-chordae_sets = {
-    'heart.chordae.mitral': chordae(mitral_ids, ['heart.lv.papillary.anterior', 'heart.lv.papillary.posterior'], valves['mitral']),
-    'heart.chordae.tricuspid': chordae(tricuspid_ids, ['heart.rv.papillary.anterior', 'heart.rv.papillary.posterior', 'heart.rv.papillary.septal'], valves['tricuspid']),
+chordae_specs = {
+    'heart.chordae.mitral': (
+        ['heart.lv.papillary.anterior', 'heart.lv.papillary.posterior'], valves['mitral']['axis'],
+        {'heart.mitral.anterior-cusp': np.linspace(0.15, 0.85, 6), 'heart.mitral.posterior-cusp': np.linspace(0.1, 0.9, 8)},
+        {'heart.mitral.anterior-cusp': [(0.3, 0.55), (0.7, 0.55)], 'heart.mitral.posterior-cusp': [(0.3, 0.4), (0.7, 0.4)]}),
+    'heart.chordae.tricuspid': (
+        ['heart.rv.papillary.anterior', 'heart.rv.papillary.posterior', 'heart.rv.papillary.septal'], valves['tricuspid']['axis'],
+        {'heart.tricuspid.anterior-cusp': np.linspace(0.15, 0.85, 6), 'heart.tricuspid.posterior-cusp': np.linspace(0.15, 0.85, 6),
+         'heart.tricuspid.septal-cusp': np.linspace(0.2, 0.8, 4)},
+        {m: [(0.5, 0.45)] for m in tricuspid_ids}),
 }
-
-# ---------------------------------------------------------------------------
-# Valve motion: open/closed shape keys (base mesh = closed)
-# ---------------------------------------------------------------------------
-
-def leaflet_states(mid, v):
-    Vl = obj_vertices(objects[mid])
-    ann = v['leaflets'][mid]['annulus'] if 'leaflets' in v else v['annulus']
-    hinge_c, hinge_axes, _ = principal_axes(ann)
-    hinge_dir = hinge_axes[0]
-    d_hinge = np.linalg.norm(np.cross(Vl - hinge_c, hinge_dir), axis=1)
-    w = np.clip(d_hinge / max(d_hinge.max(), 1e-6), 0, 1) ** 0.8
-    # Rotation sign: positive angle should move the free edge away from the valve centre (opening)
-    free = Vl[np.argmax(d_hinge)]
-    test = rotate_about_axis([free], hinge_c, hinge_dir, 0.3)[0]
-    def radial(p):
-        r = p - v['center']
-        return np.linalg.norm(r - (r @ v['axis']) * v['axis'])
-    sign = 1.0 if radial(test) > radial(free) else -1.0
-    return Vl, hinge_c, hinge_dir, w, sign
-
-
-valve_keys = {}
-for mid in mitral_ids + tricuspid_ids:
-    v = valves['mitral'] if mid in mitral_ids else valves['tricuspid']
-    Vl, hc, hd, w, sign = leaflet_states(mid, v)
-    closed = rotate_about_axis(Vl, hc, hd, -sign * 0.22 * w)
-    opened = rotate_about_axis(Vl, hc, hd, sign * 0.95 * w)
-    objects[mid].data.vertices.foreach_set('co', closed.astype(np.float32).ravel())
-    add_shape_key(objects[mid], 'open', opened)
-    valve_keys[mid] = (hc, hd, sign)
-
-for mid in aortic_ids + pulm_ids:
-    v = valves['aortic'] if mid in aortic_ids else valves['pulmonary']
-    Vl = obj_vertices(objects[mid])
-    rel = Vl - v['center']
-    h = rel @ v['axis']
-    radial = rel - np.outer(h, v['axis'])
-    r = np.linalg.norm(radial, axis=1)
-    R = v['radius'] * 1.02
-    k = np.clip((r / max(R, 1e-6)), 0, 1)
-    push = (R - r) * 0.82 * (1 - k * 0.2)
-    dirn = radial / np.maximum(r, 1e-6)[:, None]
-    opened = Vl + dirn * push[:, None] + np.outer(np.clip(R - r, 0, None) * 0.25, v['axis'])
-    add_shape_key(objects[mid], 'open', opened)
-
-
-def chordae_mesh(segs, state_open, counts):
-    """Chordae as thin tubes. ``counts`` fixes the samples per chord so the
-    open and closed meshes have matching vertices for the shape key."""
-    parts = []
-    for (t, q, lid), n in zip(segs, counts):
-        if state_open:
-            hc, hd, sign = valve_keys[lid]
-            hd_q = np.linalg.norm(np.cross(q - hc, hd))
-            Vl = obj_vertices(objects[lid])
-            wmax = np.linalg.norm(np.cross(Vl - hc, hd), axis=1).max()
-            ang = sign * 0.95 * (hd_q / wmax) ** 0.8 - (-sign * 0.22 * (hd_q / wmax) ** 0.8)
-            q = rotate_about_axis([q], hc, hd, ang)[0]
-        P = np.linspace(np.asarray(t, dtype=np.float64), np.asarray(q, dtype=np.float64), n)
-        parts.append(tube(P, np.linspace(0.55, 0.3, n), sides=6))
-    return join_arrays(parts)
-
-
-for cid, segs in chordae_sets.items():
-    # Move free-edge endpoints to the closed state first (leaflet base = closed)
-    closed_segs = []
-    for t, q, lid in segs:
-        hc, hd, sign = valve_keys[lid]
-        Vl0 = src[lid][0]
-        wmax = np.linalg.norm(np.cross(Vl0 - hc, hd), axis=1).max()
-        wq = (np.linalg.norm(np.cross(q - hc, hd)) / wmax) ** 0.8
-        closed_segs.append((t, rotate_about_axis([q], hc, hd, -sign * 0.22 * wq)[0], lid))
-    counts = [max(2, int(math.ceil(np.linalg.norm(np.asarray(q) - np.asarray(t)) / 2.0)) + 1) for t, q, _ in closed_segs]
-    Vc, Tc = chordae_mesh(closed_segs, False, counts)
-    Vo, _ = chordae_mesh(closed_segs, True, counts)
-    assert len(Vc) == len(Vo), cid
-    o = add_mesh(cid, Vc, Tc)
-    add_shape_key(o, 'open', Vo)
+for cid, (paps, axis, edge_u, struts) in chordae_specs.items():
+    Vc, Tc, Vo, ncords = chordae_set([tips(p, axis) for p in paps], attachments(edge_u, struts), axis)
+    add_shape_key(add_mesh(cid, Vc, Tc), 'open', Vo)
+    log('chordae', cid, ncords, 'cords')
 
 # ---------------------------------------------------------------------------
 # Runtime attributes
@@ -924,6 +1009,25 @@ planes = {
     'sax-papillary': {'point': base_c - lv_axis * (0.50 * L_lv), 'normal': sax_n},
     'sax-apical': {'point': base_c - lv_axis * (0.78 * L_lv), 'normal': sax_n},
 }
+
+# Superior view of the cardiac base: a plane fitted through the four valves and
+# lifted just clear of the highest cusp, removing the atria and great vessels
+nb = normalize(sum(normalize(v['axis']) for v in valves.values()))
+sl_tops = [v['center'] + v['axis'] * (v['z0'] + v['hc']) for v in (ao_v, pv_v)]
+_, b_axes, _ = principal_axes(np.vstack([rings['mitral'], rings['tricuspid'], rings['aortic'], rings['pulmonary']]))
+nbase = b_axes[2] if b_axes[2] @ nb > 0 else -b_axes[2]
+# The pulmonary valve sits higher than the aortic, so one plane square to the base would leave a tall
+# aortic root standing over its cusps. Tilt the plane (as little as possible) about the line joining the
+# two semilunar valve tops, so both roots are cut just above their cusps and both are seen nearly en face.
+d_sl = normalize(sl_tops[1] - sl_tops[0])
+n_cut = normalize(nbase - d_sl * (nbase @ d_sl))
+cusp_pts = np.vstack([lf.closed.reshape(-1, 3) for lf in list(cusps.values()) + list(pv_cusps.values())] + sl_tops)
+h_top = float((cusp_pts @ n_cut).max()) + 1.2
+# the closed atrioventricular leaflets must stay whole below it
+av_pts = np.vstack([lf.closed.reshape(-1, 3) for lf in leaflets.values()])
+h_top = max(h_top, float((av_pts @ n_cut).max()) + 1.0)
+log(f'base plane tilted {math.degrees(math.acos(float(np.clip(n_cut @ nbase, -1, 1)))):.1f} deg from the valve plane')
+planes['base'] = {'point': n_cut * h_top, 'normal': n_cut}
 
 # ---------------------------------------------------------------------------
 # Export: centre, metres, one GLB per layer

@@ -8,13 +8,19 @@ import { config, type LayerState, type OrganKey } from '~/config/lamina.config';
 import type { Structure } from '~/data/types';
 import { Engine } from './engine';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
-import { setDetailTexture, U, type ObjectState } from './materials';
+import { setDetailTexture, setNormalTextures, U, type ObjectState } from './materials';
 import { OrganModel, type LoadProgress, type Pickable } from './organ';
 
 export interface CameraState {
   target: [number, number, number];
   position: [number, number, number];
+  /** camera up vector; +Y (superior) when absent */
+  up?: [number, number, number];
 }
+
+/** Share of the free viewport height the organ's bounding sphere fills when framed. */
+export const FRAME_FILL = 0.65;
+const Y_UP = new THREE.Vector3(0, 1, 0);
 
 export interface LabelLayout {
   visible: boolean;
@@ -33,6 +39,8 @@ export interface ViewerCallbacks {
   click?: (id: string | null, point: THREE.Vector3 | null) => void;
   label?: (layout: LabelLayout | null) => void;
   plane?: (offset: number) => void;
+  /** labels pinned to anatomy by the current view, in canvas pixels; null clears them */
+  viewLabels?: (labels: { text: string; x: number; y: number; visible: boolean }[] | null) => void;
 }
 
 export interface ViewerOptions {
@@ -55,10 +63,13 @@ export class Viewer {
   hidden = new Set<string>();
   /** extra structures forced to ghost (e.g. by a mode) */
   ghosted = new Set<string>();
-  plane: { id: string; normal: THREE.Vector3; point: THREE.Vector3; offset: number } | null = null;
+  plane: { id: string; normal: THREE.Vector3; point: THREE.Vector3; offset: number; up: THREE.Vector3; slab: number } | null = null;
   private cb: ViewerCallbacks;
   private dissolves = new Map<string, { from: number; to: number; t: number; dur: number }>();
   private cameraTween: { from: CameraState; to: CameraState; t: number; dur: number } | null = null;
+  /** clip plane applied by a view (e.g. valves from above), without a handle */
+  private viewClip: { normal: THREE.Vector3; point: THREE.Vector3 } | null = null;
+  private viewLabels: { text: string; at: THREE.Vector3 }[] = [];
   private raycaster = new THREE.Raycaster();
   private pointer = { x: 0, y: 0, down: false, moved: 0, startX: 0, startY: 0 };
   private handle: THREE.Group;
@@ -140,6 +151,7 @@ export class Viewer {
       signal
     );
     this.model.updateBounds();
+    this.engine.post?.setScale(this.model.bounds.radius);
     this.applyStates();
     // refit once everything is in, unless the camera was set by a link or moved by the student
     if (!this.cameraTouched) {
@@ -169,6 +181,17 @@ export class Viewer {
     this.applyStates();
   }
 
+  /** structures hidden by the current section plane (fragments the cut leaves beside the organ) */
+  private planeHidden = new Set<string>();
+
+  /** Layers (or structure IDs) exempt from the current cut. */
+  private setUnclipped(items: string[]) {
+    const set = new Set(items);
+    for (const [id, mesh] of this.model.meshes) {
+      (mesh.userData.lw as ObjectState).clip = set.has(id) || set.has(this.model.layerOf.get(id) ?? '') ? 0 : 1;
+    }
+  }
+
   setGhosted(ids: string[]) {
     this.ghosted = new Set(ids);
     this.applyStates();
@@ -186,7 +209,7 @@ export class Viewer {
       let dissolve = 0;
       if (pi >= 0 && pi < whole) state = 'off';
       else if (pi === whole && frac > 0 && state !== 'off') dissolve = frac;
-      if (this.hidden.has(id)) state = 'off';
+      if (this.hidden.has(id) || this.planeHidden.has(id)) state = 'off';
       if (state === 'on' && this.ghosted.has(id)) state = 'ghost';
       if (this.isolate && this.selected && state !== 'off') state = id === this.selected ? 'on' : 'ghost';
       const lw = mesh.userData.lw as ObjectState;
@@ -255,50 +278,185 @@ export class Viewer {
 
   cameraState(): CameraState {
     const { camera, controls } = this.engine;
-    return { target: controls.target.toArray() as CameraState['target'], position: camera.position.toArray() as CameraState['position'] };
+    const st: CameraState = { target: controls.target.toArray() as CameraState['target'], position: camera.position.toArray() as CameraState['position'] };
+    if (camera.up.distanceToSquared(Y_UP) > 1e-6) st.up = camera.up.toArray() as CameraState['up'];
+    return st;
   }
 
   /** set when a link or the student has placed the camera */
   cameraTouched = false;
 
-  setCamera(to: CameraState, animate = true) {
+  setCamera(to: CameraState, animate = true, dur = 0.85) {
     if (!animate || this.engine.reducedMotion) {
       this.engine.controls.target.fromArray(to.target);
       this.engine.camera.position.fromArray(to.position);
+      this.applyUp(to.up ? new THREE.Vector3(...to.up) : Y_UP);
       this.cameraTween = null;
       return;
     }
-    this.cameraTween = { from: this.cameraState(), to, t: 0, dur: 0.85 };
+    this.cameraTween = { from: this.cameraState(), to, t: 0, dur };
+  }
+
+  /** Point the camera's up vector (and the orbit axis with it) along ``up``. */
+  private applyUp(up: THREE.Vector3) {
+    const { camera, controls } = this.engine;
+    camera.up.copy(up).normalize();
+    const c = controls as unknown as { _quat: THREE.Quaternion; _quatInverse: THREE.Quaternion };
+    c._quat.setFromUnitVectors(camera.up, Y_UP);
+    c._quatInverse.copy(c._quat).invert();
+    camera.lookAt(controls.target);
   }
 
   /** Frame structures (or the whole organ), keeping the current viewing direction unless one is given. */
-  flyTo(ids: string[] | null, direction?: THREE.Vector3, distanceScale = 1.25, animate = true) {
+  flyTo(ids: string[] | null, direction?: THREE.Vector3, distanceScale = 1, animate = true) {
     const sphere = ids ? this.model.sphereOf(ids) : this.model.bounds.clone();
     if (!sphere) return;
     const { camera, controls } = this.engine;
     const dir = direction ? direction.clone().normalize() : camera.position.clone().sub(controls.target).normalize();
     if (!Number.isFinite(dir.x) || dir.lengthSq() < 0.5) dir.set(0, 0, 1);
-    const pos = sphere.center.clone().add(dir.multiplyScalar(this.fitDistance(sphere.radius) * distanceScale));
-    this.setCamera({ target: sphere.center.toArray() as CameraState['target'], position: pos.toArray() as CameraState['position'] }, animate);
+    const upV = direction && Math.abs(dir.y) > 0.98 ? new THREE.Vector3(0, 0, -Math.sign(dir.y)) : new THREE.Vector3(0, 1, 0);
+    let target = sphere.center.clone();
+    let dist = this.fitDistance(sphere.radius);
+    if (!ids) {
+      // the whole organ: fit what is actually visible from this side, so it fills the frame
+      const w = upV.clone().sub(dir.clone().multiplyScalar(upV.dot(dir))).normalize();
+      const u = new THREE.Vector3().crossVectors(w, dir).normalize();
+      const ext = this.model.extentOnPlane(sphere.center, u, w, (_, id) => this.model.meshes.get(id)?.visible !== false);
+      target = sphere.center.clone().addScaledVector(u, (ext.minU + ext.maxU) / 2).addScaledVector(w, (ext.minW + ext.maxW) / 2);
+      dist = this.fitRect((ext.maxU - ext.minU) / 2, (ext.maxW - ext.minW) / 2) + sphere.radius * 0.25;
+    }
+    const pos = target.clone().add(dir.multiplyScalar(dist * distanceScale));
+    const up = direction && Math.abs(dir.y) > 0.98 ? upV.toArray() : undefined;
+    this.setCamera({ target: target.toArray() as CameraState['target'], position: pos.toArray() as CameraState['position'], up: up as CameraState['up'] }, animate);
   }
 
-  /** Camera distance at which a sphere of this radius fills the visible viewport. */
-  private fitDistance(radius: number) {
+  /**
+   * Camera distance at which a sphere of this radius spans ``fill`` of the free
+   * viewport height (or 90% of the free width where that is narrower, as on phones).
+   */
+  private fitDistance(radius: number, fill = FRAME_FILL) {
     const camera = this.engine.camera;
-    const fov = THREE.MathUtils.degToRad(camera.fov);
-    const hfov = 2 * Math.atan(Math.tan(fov / 2) * this.engine.fitAspect());
-    return Math.max(radius, 0.004) / Math.sin(Math.min(fov, hfov) / 2);
+    const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+    const free = this.engine.freeFraction();
+    const t = Math.min(tanV * free.y * fill, tanV * camera.aspect * free.x * 0.9);
+    return (Math.max(radius, 0.004) * Math.sqrt(1 + t * t)) / t;
+  }
+
+  /** Camera distance at which a rectangle of these half-sizes fills ``fill`` of the free height (90% of the free width at most). */
+  private fitRect(halfW: number, halfH: number, fill = FRAME_FILL) {
+    const camera = this.engine.camera;
+    const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+    const free = this.engine.freeFraction();
+    return Math.max(Math.max(halfH, 0.004) / (tanV * free.y * fill), Math.max(halfW, 0.004) / (tanV * camera.aspect * free.x * 0.9));
   }
 
   frameOrgan(animate = true) {
     const view = config.views[this.organ][0];
-    this.flyTo(null, new THREE.Vector3(...view.direction), view.distance / 2, animate);
+    this.flyTo(null, new THREE.Vector3(...view.direction), 1, animate);
   }
 
   setView(viewId: string) {
     const view = config.views[this.organ].find((v) => v.id === viewId);
     if (!view) return;
-    this.flyTo(view.frame ?? null, new THREE.Vector3(...view.direction), view.distance / 2);
+    this.viewLabels = [];
+    if (view.clip && this.model.manifest?.meta?.planes?.[view.clip]) {
+      // a fixed cut (no handle) seen square-on in its textbook orientation
+      const meta = this.model.manifest.meta.planes[view.clip];
+      const normal = new THREE.Vector3(...(meta.normal as [number, number, number])).normalize();
+      const point = new THREE.Vector3(...(meta.point as [number, number, number]));
+      this.viewClip = { normal, point };
+      this.setUnclipped(view.unclipped ?? []);
+      this.setValvesClosed(view.valves === 'closed');
+      if (!this.plane) {
+        U.section.value.set(normal.x, normal.y, normal.z, -normal.dot(point));
+        U.sectionOn.value = 1;
+      }
+      for (const l of view.labels ?? []) {
+        const at = this.anchor(l.at);
+        if (at) this.viewLabels.push({ text: l.text, at });
+      }
+      this.faceCut(normal, point, this.anatomicalUp(view.up ?? 'anterior', normal), view.frame);
+      return;
+    }
+    this.clearViewClip();
+    this.flyTo(view.frame ?? null, new THREE.Vector3(...view.direction), 1);
+  }
+
+  private clearViewClip() {
+    if (!this.viewClip) return;
+    this.viewClip = null;
+    this.setUnclipped([]);
+    this.setValvesClosed(false);
+    this.viewLabels = [];
+    this.cb.viewLabels?.(null);
+    if (!this.plane) U.sectionOn.value = 0;
+  }
+
+  /** True while a view shows every valve closed; the heart driver's rest pose follows it. */
+  valvesClosed = false;
+  private setValvesClosed(closed: boolean) {
+    if (this.valvesClosed === closed) return;
+    this.valvesClosed = closed;
+    // at rest the AV valves hang open (diastole); the cycle and flow modes drive them themselves
+    for (const [id, mesh] of this.model.meshes) {
+      if (mesh.morphTargetInfluences?.length && /^heart\.(mitral|tricuspid|chordae)\./.test(id)) mesh.morphTargetInfluences[0] = closed ? 0 : 1;
+    }
+  }
+
+  /** Model-space position of a label anchor such as ``valve:mitral`` or ``landmark:avNode``. */
+  private anchor(at: string): THREE.Vector3 | null {
+    const meta = this.model.manifest?.meta;
+    const [kind, key] = at.split(':');
+    const v = kind === 'valve' ? meta?.valves?.[key]?.center : kind === 'landmark' ? meta?.landmarks?.[key] : null;
+    return v ? new THREE.Vector3(...(v as [number, number, number])) : null;
+  }
+
+  /** A named anatomical direction (model space). */
+  private anatomicalUp(name: string, normal: THREE.Vector3) {
+    const meta = this.model.manifest?.meta;
+    const v =
+      name === 'base' && meta?.chambers?.lv?.axis
+        ? new THREE.Vector3(...(meta.chambers.lv.axis as [number, number, number]))
+        : name === 'anterior'
+          ? new THREE.Vector3(0, 0, 1)
+          : name === 'posterior'
+            ? new THREE.Vector3(0, 0, -1)
+            : new THREE.Vector3(0, 1, 0);
+    const up = v.projectOnPlane(normal);
+    if (up.lengthSq() < 1e-4) up.set(0, 1, 0).projectOnPlane(normal);
+    if (up.lengthSq() < 1e-4) up.set(0, 0, 1).projectOnPlane(normal);
+    return up.normalize();
+  }
+
+  /**
+   * Look square-on at a cut face from the removed side, ``up`` on screen,
+   * centred on the organ's section and fitted to its bounding sphere (~600 ms).
+   */
+  private faceCut(normal: THREE.Vector3, point: THREE.Vector3, up: THREE.Vector3, frame?: string[]) {
+    const sphere = frame ? (this.model.sphereOf(frame) ?? this.model.bounds) : this.model.bounds;
+    const c = sphere.center.clone();
+    const onPlane = c.sub(normal.clone().multiplyScalar(normal.dot(c) - normal.dot(point)));
+    // fit the visible cut: structures still shown, on the kept side of the plane (and inside a slab);
+    // with a frame list, only those structures
+    const only = frame ? new Set(frame) : null;
+    const w = up.clone();
+    const u = new THREE.Vector3().crossVectors(w, normal).normalize();
+    const ext = this.model.extentOnPlane(onPlane, u, w, (p, id) => (!only || only.has(id)) && this.keptSample(p, id));
+    const target = onPlane.clone().addScaledVector(u, (ext.minU + ext.maxU) / 2).addScaledVector(w, (ext.minW + ext.maxW) / 2);
+    const dist = this.fitRect((ext.maxU - ext.minU) / 2, (ext.maxW - ext.minW) / 2);
+    const pos = target.clone().addScaledVector(normal, dist);
+    this.setCamera({ target: target.toArray() as CameraState['target'], position: pos.toArray() as CameraState['position'], up: up.toArray() as CameraState['up'] }, true, 0.6);
+  }
+
+  /** Whether a sample point of structure ``id`` is on screen under the current cut. */
+  private keptSample(p: THREE.Vector3, id: string) {
+    const mesh = this.model.meshes.get(id);
+    if (!mesh || !mesh.visible || this.planeHidden.has(id)) return false;
+    const s = U.section.value;
+    if (U.sectionOn.value > 0.5 && s.x * p.x + s.y * p.y + s.z * p.z + s.w > 0.002) return false;
+    const b = U.slab.value;
+    if (U.slabOn.value > 0.5 && b.x * p.x + b.y * p.y + b.z * p.z + b.w > 0.002) return false;
+    return true;
   }
 
   setIdleRotate(on: boolean) {
@@ -326,8 +484,18 @@ export class Viewer {
     if (!planeId) {
       this.plane = null;
       U.sectionOn.value = 0;
+      U.slabOn.value = 0;
       this.handle.visible = false;
       this.planeOutline.visible = false;
+      if (this.planeHidden.size) {
+        this.planeHidden = new Set();
+        this.applyStates();
+      }
+      if (this.viewClip) {
+        const { normal, point } = this.viewClip;
+        U.section.value.set(normal.x, normal.y, normal.z, -normal.dot(point));
+        U.sectionOn.value = 1;
+      }
       return;
     }
     const def = config.planes[this.organ].find((p) => p.id === planeId);
@@ -339,18 +507,18 @@ export class Viewer {
     const meta = def && this.model.manifest.meta?.planes?.[def.key];
     if (!meta) return;
     const normal = new THREE.Vector3(...(meta.normal as [number, number, number])).normalize();
+    if (def.flip) normal.negate();
     const point = new THREE.Vector3(...(meta.point as [number, number, number]));
-    this.plane = { id: planeId, normal, point, offset: opts.offset ?? 0 };
+    const up = this.anatomicalUp(def.up ?? 'superior', normal);
+    this.plane = { id: planeId, normal, point, offset: opts.offset ?? 0, up, slab: def.slab ?? 0 };
     this.planeFaced = opts.face !== false;
     U.sectionOn.value = 1;
+    // a section from the student overrides a view's cut, which also stops exempting structures from it
+    this.setUnclipped([]);
+    this.planeHidden = new Set(def.hide ?? []);
+    this.applyStates();
     this.updatePlane();
-    if (opts.face !== false) {
-      const target = point.clone();
-      const dist = this.fitDistance(this.model.bounds.radius) * 0.95;
-      const up = Math.abs(normal.y) > 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
-      const dir = normal.clone().add(up.multiplyScalar(0.12)).normalize();
-      this.setCamera({ target: target.toArray() as CameraState['target'], position: target.clone().add(dir.multiplyScalar(dist)).toArray() as CameraState['position'] });
-    }
+    if (opts.face !== false) this.faceCut(normal, point, up);
   }
 
   setPlaneOffset(offset: number) {
@@ -363,34 +531,71 @@ export class Viewer {
 
   private updatePlane() {
     if (!this.plane) return;
-    const { normal, point, offset } = this.plane;
+    const { normal, point, offset, up, slab } = this.plane;
     const p = point.clone().addScaledVector(normal, offset);
     U.section.value.set(normal.x, normal.y, normal.z, -normal.dot(p));
-    // handle sits on the plane at the organ's centre projected onto it
+    if (slab > 0) {
+      // the far face of the slice: everything more than `slab` behind the cut is removed too
+      const back = p.clone().addScaledVector(normal, -slab * this.model.bounds.radius);
+      U.slab.value.set(-normal.x, -normal.y, -normal.z, normal.dot(back));
+      U.slabOn.value = 1;
+    } else U.slabOn.value = 0;
+    // a frame on the plane slightly larger than the organ's outline, square to the textbook view
+    const w = up.clone();
+    const u = new THREE.Vector3().crossVectors(w, normal).normalize();
     const c = this.model.bounds.center.clone();
     const onPlane = c.sub(normal.clone().multiplyScalar(normal.dot(c) - normal.dot(p)));
-    // the handle sits at the rim of the plane, clear of the anatomy
-    const rimDir = new THREE.Vector3(0, 1, 0).projectOnPlane(normal);
-    if (rimDir.lengthSq() < 1e-4) rimDir.set(0, 0, 1).projectOnPlane(normal);
-    rimDir.normalize();
-    this.handle.position.copy(onPlane).addScaledVector(rimDir, this.model.bounds.radius * 1.02);
-    this.handle.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
-    const s = this.model.bounds.radius;
-    this.handle.scale.setScalar(s * 0.09);
-    this.handle.visible = this.opts.interactive !== false;
-    // outline
-    const u = new THREE.Vector3().crossVectors(normal, Math.abs(normal.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0)).normalize();
-    const w = new THREE.Vector3().crossVectors(normal, u).normalize();
-    const R = s * 1.02;
-    const pts = [
-      onPlane.clone().addScaledVector(u, R).addScaledVector(w, R),
-      onPlane.clone().addScaledVector(u, -R).addScaledVector(w, R),
-      onPlane.clone().addScaledVector(u, -R).addScaledVector(w, -R),
-      onPlane.clone().addScaledVector(u, R).addScaledVector(w, -R),
-      onPlane.clone().addScaledVector(u, R).addScaledVector(w, R)
-    ];
-    this.planeOutline.geometry.setFromPoints(pts);
+    const ext = this.model.extentOnPlane(onPlane, u, w, (q, id) => this.keptSample(q, id));
+    const r = this.model.bounds.radius;
+    const pad = r * 0.06;
+    const [x0, x1, y0, y1] = [ext.minU - pad, ext.maxU + pad, ext.minW - pad, ext.maxW + pad];
+    const corner = r * 0.06;
+    const pts: THREE.Vector3[] = [];
+    const at = (x: number, y: number) => onPlane.clone().addScaledVector(u, x).addScaledVector(w, y);
+    const arc = (cx: number, cy: number, a0: number) => {
+      for (let i = 0; i <= 6; i++) {
+        const a = a0 + (i / 6) * (Math.PI / 2);
+        pts.push(at(cx + Math.cos(a) * corner, cy + Math.sin(a) * corner));
+      }
+    };
+    arc(x1 - corner, y1 - corner, 0);
+    arc(x0 + corner, y1 - corner, Math.PI / 2);
+    arc(x0 + corner, y0 + corner, Math.PI);
+    arc(x1 - corner, y0 + corner, (3 * Math.PI) / 2);
+    pts.push(pts[0].clone());
+    this.planeOutline.geometry.dispose();
+    this.planeOutline.geometry = new THREE.BufferGeometry().setFromPoints(pts);
     this.planeOutline.visible = this.opts.interactive !== false;
+    // the handle rides the top edge of the frame; frame() keeps it on screen
+    this.handleHome.copy(at((x0 + x1) / 2, y1));
+    this.handle.position.copy(this.handleHome);
+    this.handle.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+    this.handle.scale.setScalar(r * 0.075);
+    this.handle.visible = this.opts.interactive !== false;
+  }
+
+  private handleHome = new THREE.Vector3();
+
+  /** Slide the handle along its plane so it stays inside the free part of the screen. */
+  private keepHandleOnScreen() {
+    if (!this.plane || !this.handle.visible) return;
+    const cam = this.engine.camera;
+    const ndc = this.handleHome.clone().project(cam);
+    const box = this.engine.freeNdc();
+    const rect = this.canvas.getBoundingClientRect();
+    const mx = (2 * 40) / Math.max(rect.width, 1);
+    const my = (2 * 40) / Math.max(rect.height, 1);
+    const x = THREE.MathUtils.clamp(ndc.x, box.x0 + mx, box.x1 - mx);
+    const y = THREE.MathUtils.clamp(ndc.y, box.y0 + my, box.y1 - my);
+    if (x === ndc.x && y === ndc.y) {
+      this.handle.position.copy(this.handleHome);
+      return;
+    }
+    // where the ray through the clamped screen point meets the plane
+    this.raycaster.setFromCamera(new THREE.Vector2(x, y), cam);
+    const pl = new THREE.Plane().setFromNormalAndCoplanarPoint(this.plane.normal, this.handleHome);
+    const hit = this.raycaster.ray.intersectPlane(pl, new THREE.Vector3());
+    if (hit) this.handle.position.copy(hit);
   }
 
   /* ------------------------------------------------------------------ */
@@ -471,9 +676,12 @@ export class Viewer {
       const sx = ((b.x - a.x) * rect.width) / 2;
       const sy = (-(b.y - a.y) * rect.height) / 2;
       const len2 = sx * sx + sy * sy;
-      if (len2 > 1) {
+      if (len2 > 400) {
         const along = (dx * sx + dy * sy) / len2;
         this.setPlaneOffset(this.plane.offset + along * this.model.bounds.radius * 0.3);
+      } else {
+        // seen square-on the normal points at the viewer: dragging up brings the cut towards you
+        this.setPlaneOffset(this.plane.offset - (dy / Math.max(rect.height, 1)) * this.model.bounds.radius * 2.2);
       }
       return;
     }
@@ -542,11 +750,48 @@ export class Viewer {
       tw.t += dt / tw.dur;
       const k = ease(Math.min(1, tw.t));
       const { camera, controls } = this.engine;
-      controls.target.fromArray(tw.from.target).lerp(new THREE.Vector3(...tw.to.target), k);
-      camera.position.fromArray(tw.from.position).lerp(new THREE.Vector3(...tw.to.position), k);
-      if (tw.t >= 1) this.cameraTween = null;
+      // orbit rather than cut straight through: slerp the viewing direction, lerp target and distance
+      const t0 = new THREE.Vector3(...tw.from.target);
+      const t1 = new THREE.Vector3(...tw.to.target);
+      const o0 = new THREE.Vector3(...tw.from.position).sub(t0);
+      const o1 = new THREE.Vector3(...tw.to.position).sub(t1);
+      const d = THREE.MathUtils.lerp(o0.length(), o1.length(), k);
+      const q = new THREE.Quaternion().setFromUnitVectors(o0.clone().normalize(), o1.clone().normalize());
+      const dir = o0.normalize().applyQuaternion(new THREE.Quaternion().slerp(q, k));
+      controls.target.copy(t0.lerp(t1, k));
+      camera.position.copy(controls.target).addScaledVector(dir, d);
+      const u0 = new THREE.Vector3(...(tw.from.up ?? [0, 1, 0]));
+      const u1 = new THREE.Vector3(...(tw.to.up ?? [0, 1, 0]));
+      this.applyUp(u0.lerp(u1, k).lengthSq() > 1e-6 ? u0 : u1);
+      if (tw.t >= 1) {
+        this.applyUp(u1);
+        this.cameraTween = null;
+      }
     }
+    this.keepHandleOnScreen();
+    this.updateViewLabels();
     this.updateLabel();
+  }
+
+  private lastViewLabels = '';
+
+  /** Screen positions of the current view's labels (e.g. the four valves seen from above). */
+  private updateViewLabels() {
+    if (!this.cb.viewLabels) return;
+    if (!this.viewLabels.length) {
+      if (this.lastViewLabels) this.cb.viewLabels(null);
+      this.lastViewLabels = '';
+      return;
+    }
+    const rect = this.canvas.getBoundingClientRect();
+    const out = this.viewLabels.map((l) => {
+      const p = l.at.clone().project(this.engine.camera);
+      return { text: l.text, x: ((p.x + 1) / 2) * rect.width, y: ((1 - p.y) / 2) * rect.height, visible: p.z < 1 };
+    });
+    const key = out.map((o) => `${o.text}${o.x.toFixed(0)},${o.y.toFixed(0)}`).join('|');
+    if (key === this.lastViewLabels) return;
+    this.lastViewLabels = key;
+    this.cb.viewLabels(out);
   }
 
   private updateLabel() {
@@ -649,8 +894,13 @@ async function loadDetailTexture(renderer: THREE.WebGPURenderer) {
   const loader = new KTX2Loader().setTranscoderPath(config.assets.basisTranscoder);
   try {
     loader.detectSupport(renderer); // the engine has already awaited renderer.init()
-    const tex = await loader.loadAsync(config.assets.tissueTexture);
+    const [tex, na, nb] = await Promise.all([
+      loader.loadAsync(config.assets.tissueTexture),
+      loader.loadAsync(config.assets.tissueNormals[0]),
+      loader.loadAsync(config.assets.tissueNormals[1])
+    ]);
     setDetailTexture(tex);
+    setNormalTextures(na, nb);
   } catch {
     detailRequested = false;
   } finally {

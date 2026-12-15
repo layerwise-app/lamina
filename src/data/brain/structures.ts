@@ -199,6 +199,9 @@ const paired: P[] = [
   { slug: 'olfactory-bulb', name: 'Olfactory bulb', latin: 'Bulbus olfactorius', layer: 'nerves', group: 'nerves', tissue: 'nerve' },
   { slug: 'olfactory-tract', name: 'Olfactory tract', latin: 'Tractus olfactorius', layer: 'nerves', group: 'nerves', tissue: 'nerve' },
   { slug: 'retina', name: 'Retina, optic part', latin: 'Pars optica retinae', layer: 'nerves', group: 'nerves', tissue: 'retina' },
+  { slug: 'eyeball', name: 'Eyeball', latin: 'Bulbus oculi', layer: 'nerves', group: 'nerves', tissue: 'sclera', synonyms: ['globe', 'sclera'] },
+  { slug: 'cornea', name: 'Cornea', latin: 'Cornea', layer: 'nerves', group: 'nerves', tissue: 'cornea' },
+  { slug: 'iris', name: 'Iris', latin: 'Iris', layer: 'nerves', group: 'nerves', tissue: 'iris', synonyms: ['pupil'] },
   { slug: 'optic-nerve', name: 'Optic nerve', latin: 'Nervus opticus', layer: 'nerves', group: 'nerves', tissue: 'nerve', synonyms: ['CN II', 'cranial nerve II'] },
   { slug: 'optic-tract', name: 'Optic tract', latin: 'Tractus opticus', layer: 'nerves', group: 'nerves', tissue: 'nerve' }
 ];

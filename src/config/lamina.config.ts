@@ -1,3 +1,25 @@
+/** Great-vessel segments away from the heart: a section through them leaves only loose fragments. */
+const HEART_OUTLYING = [
+  'heart.aorta.arch',
+  'heart.aorta.descending',
+  'heart.brachiocephalic-trunk',
+  'heart.left-common-carotid',
+  'heart.left-subclavian',
+  'heart.pulmonary-artery.left',
+  'heart.pulmonary-artery.right',
+  'heart.pulmonary-vein.left-inferior',
+  'heart.pulmonary-vein.left-superior',
+  'heart.pulmonary-vein.right-inferior',
+  'heart.pulmonary-vein.right-superior',
+  'heart.svc'
+];
+
+const HEART_SAX_OUTLYING = [...HEART_OUTLYING, 'heart.ivc', 'heart.coronary-sinus'];
+/** the eyes sit in the orbits below and in front of the brain; in a brain slice they would float beside it */
+const BRAIN_EYES = ['l', 'r'].flatMap((s) => ['eyeball', 'cornea', 'iris', 'retina'].map((p) => `brain.${s}.${p}`));
+/** below the base the slab would still catch the outflow tract and the edges of the atria as islands */
+const HEART_SAX_LOW = [...HEART_SAX_OUTLYING, 'heart.pulmonary-trunk', 'heart.pulmonary-valve', 'heart.aorta.ascending', 'heart.la.wall', 'heart.ra.wall', 'heart.fibrous-skeleton'];
+
 /**
  * Lamina configuration: the one place to change the app's name, colours,
  * fonts, layer order, default views, simulation defaults and presets, and
@@ -31,6 +53,16 @@ export interface CameraView {
   hide?: string[];
   /** Short explanation shown with the view. */
   note?: string;
+  /** Fixed cut (a `meta.planes` key) the view looks at square-on, without a handle. */
+  clip?: string;
+  /** With `clip`: anatomical direction at the top of the screen. */
+  up?: 'superior' | 'anterior' | 'posterior' | 'base';
+  /** Labels pinned to anatomy (`valve:<key>` or `landmark:<key>`). */
+  labels?: { text: string; at: string }[];
+  /** Layers left whole by the view's cut. */
+  unclipped?: string[];
+  /** show every valve closed (the isovolumetric moment), as in the textbook view of the cardiac base */
+  valves?: 'closed';
 }
 
 /** Layer states and section plane a physiology mode starts with; Explore keeps the student's own. */
@@ -45,6 +77,14 @@ export interface SectionPlane {
   label: string;
   /** Key in the organ's model manifest `meta.planes`. */
   key: string;
+  /** Textbook orientation: the anatomical direction shown at the top of the screen. */
+  up?: 'superior' | 'anterior' | 'posterior' | 'base';
+  /** Look at the other face (cut away the other half). */
+  flip?: boolean;
+  /** Keep only a slab this deep behind the cut (fraction of the organ radius): a slice like a specimen. */
+  slab?: number;
+  /** Structures hidden while the plane is on, so no cut-off fragments float beside the organ. */
+  hide?: string[];
 }
 
 /* -------------------------------------------------------------------------- */
@@ -104,25 +144,25 @@ export const config = {
   tissue: {
     myocardium: '#74201f',
     'atrial-wall': '#80302a',
-    fat: '#d6ab58',
+    fat: '#e3c47c',
     artery: '#c8262c',
     vein: '#5a4e9e',
     'pulmonary-artery': '#5a4e9e',
     'pulmonary-vein': '#c8262c',
     conduction: '#f1e6a4',
     nerve: '#efe3a8',
-    valve: '#e8d6c8',
+    valve: '#dcc3ad',
     chordae: '#efe6d8',
     papillary: '#7c2525',
     fibrous: '#ece4d2',
     'pericardium-fibrous': '#d9d1c4',
     serous: '#d6dce6',
-    epicardium: '#c98f84',
+    epicardium: '#e3cdc6',
     endocardium: '#d9a7a3',
     'blood-arterial': '#a3121b',
     'blood-venous': '#4c2a74',
-    cortex: '#c9a7a3',
-    'cerebellar-cortex': '#c09b96',
+    cortex: '#b39c96',
+    'cerebellar-cortex': '#b59791',
     'white-matter': '#efe7d6',
     nucleus: '#a98a8c',
     brainstem: '#d3c2b2',
@@ -132,7 +172,10 @@ export const config = {
     arachnoid: '#e6ebf0',
     pia: '#d7a3a3',
     sinus: '#5a4e9e',
-    retina: '#d98a70'
+    retina: '#4a221c',
+    sclera: '#e2dbd0',
+    cornea: '#dfe9f0',
+    iris: '#7a5a3c'
   } as Record<string, string>,
 
   /** Cortex colouring palettes (Explore → cortex colouring). */
@@ -191,17 +234,18 @@ export const config = {
 
   planes: {
     heart: [
-      { id: 'four-chamber', label: 'Four-chamber', key: 'four-chamber' },
-      { id: 'two-chamber', label: 'Two-chamber', key: 'two-chamber' },
-      { id: 'plax', label: 'Parasternal long axis', key: 'plax' },
-      { id: 'sax-mitral', label: 'Short axis · mitral', key: 'sax-mitral' },
-      { id: 'sax-papillary', label: 'Short axis · papillary', key: 'sax-papillary' },
-      { id: 'sax-apical', label: 'Short axis · apical', key: 'sax-apical' }
+      // long-axis cuts with the apex down; short-axis cuts seen from the apex with the anterior wall up
+      { id: 'four-chamber', label: 'Four-chamber', key: 'four-chamber', up: 'base', hide: HEART_OUTLYING },
+      { id: 'two-chamber', label: 'Two-chamber', key: 'two-chamber', up: 'base', hide: HEART_OUTLYING },
+      { id: 'plax', label: 'Parasternal long axis', key: 'plax', up: 'anterior', flip: true, hide: HEART_OUTLYING },
+      { id: 'sax-mitral', label: 'Short axis · mitral', key: 'sax-mitral', up: 'anterior', slab: 0.16, hide: HEART_SAX_OUTLYING },
+      { id: 'sax-papillary', label: 'Short axis · papillary', key: 'sax-papillary', up: 'anterior', slab: 0.16, hide: HEART_SAX_LOW },
+      { id: 'sax-apical', label: 'Short axis · apical', key: 'sax-apical', up: 'anterior', slab: 0.16, hide: HEART_SAX_LOW }
     ] as SectionPlane[],
     brain: [
-      { id: 'axial', label: 'Axial', key: 'axial' },
-      { id: 'coronal', label: 'Coronal', key: 'coronal' },
-      { id: 'sagittal', label: 'Sagittal', key: 'sagittal' }
+      { id: 'axial', label: 'Axial', key: 'axial', up: 'anterior', hide: BRAIN_EYES },
+      { id: 'coronal', label: 'Coronal', key: 'coronal', up: 'superior', hide: BRAIN_EYES },
+      { id: 'sagittal', label: 'Sagittal', key: 'sagittal', up: 'superior', hide: BRAIN_EYES }
     ] as SectionPlane[]
   },
 
@@ -209,7 +253,25 @@ export const config = {
     heart: [
       { id: 'anterior', label: 'Anterior', direction: [0.25, 0.1, 1], distance: 2.1 },
       { id: 'coronary', label: 'Coronary circulation', direction: [0.1, 0.35, 1], distance: 2.1, layers: { pericardium: 'off', epicardium: 'ghost', coronary: 'on', myocardium: 'on' }, note: 'Dominance is set by the artery that gives the posterior descending branch. About 70% of people are right dominant; this model is right dominant.' },
-      { id: 'valves-above', label: 'Valves from above', direction: [0.05, 1, 0.12], distance: 1.8, layers: { pericardium: 'off', 'great-vessels': 'off', epicardium: 'off', coronary: 'off', myocardium: 'ghost', endocardium: 'off', valves: 'on', conduction: 'off' }, hide: ['heart.ra.wall', 'heart.la.wall'], note: 'The base of the heart seen from above with the atria and great vessels removed: the fibrous skeleton holds all four valves in one plane.' },
+      {
+        id: 'valves-above',
+        label: 'Valves from above',
+        direction: [0.05, 1, 0.12],
+        distance: 1.8,
+        clip: 'base',
+        up: 'anterior',
+        valves: 'closed',
+        frame: ['heart.fibrous-skeleton', 'heart.mitral.anterior-cusp', 'heart.mitral.posterior-cusp', 'heart.tricuspid.anterior-cusp', 'heart.tricuspid.posterior-cusp', 'heart.tricuspid.septal-cusp', 'heart.aortic.left-cusp', 'heart.aortic.right-cusp', 'heart.aortic.posterior-cusp', 'heart.pulmonary-valve'],
+        layers: { pericardium: 'off', 'great-vessels': 'on', epicardium: 'off', coronary: 'on', myocardium: 'on', endocardium: 'off', valves: 'on', conduction: 'off', blood: 'off' },
+        hide: ['heart.ra.wall', 'heart.la.wall', 'heart.svc', 'heart.ivc', 'heart.coronary-sinus', 'heart.pulmonary-vein.left-inferior', 'heart.pulmonary-vein.left-superior', 'heart.pulmonary-vein.right-inferior', 'heart.pulmonary-vein.right-superior', 'heart.aorta.arch', 'heart.aorta.descending', 'heart.pulmonary-artery.left', 'heart.pulmonary-artery.right'],
+        labels: [
+          { text: 'Pulmonary valve', at: 'valve:pulmonary' },
+          { text: 'Aortic valve', at: 'valve:aortic' },
+          { text: 'Mitral valve', at: 'valve:mitral' },
+          { text: 'Tricuspid valve', at: 'valve:tricuspid' }
+        ],
+        note: 'The base of the heart from above with the atria and great vessels cut away: pulmonary valve in front, aortic valve in the middle, mitral valve to the left and behind, tricuspid valve to the right. The fibrous skeleton holds all four, and the coronary arteries leave the aortic sinuses.'
+      },
       { id: 'conduction', label: 'Conduction system', direction: [-0.6, 0.15, 1], distance: 2.1, layers: { pericardium: 'off', 'great-vessels': 'ghost', epicardium: 'off', coronary: 'off', myocardium: 'ghost', endocardium: 'off', valves: 'ghost', conduction: 'on' } }
     ] as CameraView[],
     brain: [
@@ -366,6 +428,8 @@ export const config = {
   assets: {
     models: '/models',
     tissueTexture: '/models/textures/tissue-detail.ktx2',
+    /** tiling detail normal maps: wrinkle + lobule, grain + soft */
+    tissueNormals: ['/models/textures/tissue-normal-a.ktx2', '/models/textures/tissue-normal-b.ktx2'] as const,
     basisTranscoder: '/basis/',
     /** Size budget for public/models, checked by the pipeline and the tests. */
     budget: { fileMB: 20, totalMB: 60 },

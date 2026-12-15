@@ -122,6 +122,9 @@ export function NeuronStageView() {
   const controls = useAtlas((s) => s.neuron);
   const [error, setError] = useState<string | null>(null);
   const stageRef = useRef<NeuronStage | null>(null);
+  const nmjRef = useRef<HTMLButtonElement>(null);
+  const store = useAtlasStore();
+  const synapseView = useAtlas((s) => s.synapseView);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -148,6 +151,20 @@ export function NeuronStageView() {
         fit();
         stage.onFrame((dt) => {
           runtime.advance(dt);
+          // keep the junction button on the boutons as the view turns
+          const p = stage?.terminalScreen();
+          const b = nmjRef.current;
+          if (b) {
+            b.style.visibility = p ? 'visible' : 'hidden';
+            if (p) {
+              // stay inside the canvas (and clear of the details panel on wide screens)
+              const half = b.offsetWidth / 2 + 8;
+              const right = canvas.clientWidth - (wide.matches ? 376 : 0);
+              const x = Math.min(Math.max(p.x, half), right - half);
+              const y = Math.max(p.y, b.offsetHeight + 18);
+              b.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, calc(-100% - 10px))`;
+            }
+          }
           runtime.frameMs = stage?.frameMs ?? 16.7;
         });
         // read by the browser checks (frame time, model state), like window.__lamina for the organ viewer
@@ -169,6 +186,21 @@ export function NeuronStageView() {
   return (
     <div className='lm-viewport absolute inset-0'>
       <canvas ref={canvasRef} className='absolute inset-0 block h-full w-full touch-none outline-none' aria-label='3D close-up of a myelinated motor neuron, coloured by membrane potential. Drag to rotate, scroll to zoom.' tabIndex={0} />
+      <button
+        ref={nmjRef}
+        type='button'
+        style={{ visibility: 'hidden' }}
+        aria-pressed={synapseView}
+        onClick={() => {
+          store.set({ synapseView: true, sheet: window.matchMedia('(min-width: 1024px)').matches ? 'none' : 'mode' });
+          window.setTimeout(() => document.getElementById('lm-synapse')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+        }}
+        className='lm-nmj-button absolute left-0 top-0 z-[2] flex items-center gap-1.5 whitespace-nowrap rounded-full border border-lm-accent bg-[color-mix(in_oklab,var(--lm-bg)_82%,transparent)] px-2.5 py-1 text-[0.75rem] text-lm-ink shadow-sm backdrop-blur-sm hover:bg-lm-accent-soft'
+      >
+        <span className='inline-block size-1.5 rounded-full bg-lm-accent' aria-hidden />
+        Neuromuscular junction
+        <span aria-hidden>→</span>
+      </button>
       <div className='pointer-events-none absolute left-3 top-3 hidden max-w-xs text-[0.75rem] text-lm-muted lg:block'>
         <VoltageLegend />
         <p className='mt-1.5'>Not to scale: internodes are drawn about 40 times shorter than the 1.5 mm they span.</p>
@@ -273,6 +305,17 @@ export function NeuronPanel() {
         </div>
       </dl>
 
+      <div id='lm-synapse' className='scroll-mt-4 rounded-md border border-lm-line p-3'>
+        <label className='flex cursor-pointer items-center justify-between gap-3 text-[0.875rem]'>
+          <span>
+            Synapse: the neuromuscular junction
+            <span className='block text-[0.75rem] text-lm-muted'>Where this axon releases acetylcholine onto a muscle fibre</span>
+          </span>
+          <input type='checkbox' checked={synapseView} onChange={(e) => store.set({ synapseView: e.target.checked })} className='size-4 accent-[var(--lm-accent)]' />
+        </label>
+        {synapseView ? <SynapseView /> : null}
+      </div>
+
       <fieldset className='space-y-2.5'>
         <legend className='lm-eyebrow mb-1'>Controls</legend>
         <Range label='Stimulus' unit='× threshold' value={controls.stimulus} range={N.ranges.stimulus} step={0.05} onChange={(v) => set({ stimulus: v })} format={(v) => v.toFixed(2)} />
@@ -304,13 +347,6 @@ export function NeuronPanel() {
         </button>
       </fieldset>
 
-      <div className='rounded-md border border-lm-line p-3'>
-        <label className='flex cursor-pointer items-center justify-between gap-3 text-[0.875rem]'>
-          <span>Show the neuromuscular junction</span>
-          <input type='checkbox' checked={synapseView} onChange={(e) => store.set({ synapseView: e.target.checked })} className='size-4 accent-[var(--lm-accent)]' />
-        </label>
-        {synapseView ? <SynapseView /> : null}
-      </div>
     </div>
   );
 }

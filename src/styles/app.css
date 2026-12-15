@@ -314,3 +314,32 @@
   --lm-series-lv: #36a88f;
   --lm-series-la: #8f8cf0;
 }
+
+/* labels pinned to anatomy by a view (e.g. the four valves seen from above) */
+.lm-view-label {
+  background: color-mix(in oklab, var(--lm-panel) 82%, transparent);
+  border: 1px solid var(--lm-line);
+  box-shadow: 0 1px 6px rgb(0 0 0 / 0.25);
+}
+
+/* the peel handle: a labelled pill that lights up under the pointer */
+.lm-peel-handle {
+  transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+}
+.lm-peel-handle:hover,
+.lm-peel-handle:active {
+  background: var(--lm-accent);
+  color: #1a1408;
+  box-shadow: 0 0 0 3px var(--lm-accent-soft);
+}
+/* first visit: a soft pulse until the student has used it */
+.lm-peel-nudge {
+  animation: lm-peel-pulse 1.8s ease-in-out infinite;
+}
+@keyframes lm-peel-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 var(--lm-accent-soft); }
+  50% { box-shadow: 0 0 0 6px var(--lm-accent-soft); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lm-peel-nudge { animation: none; box-shadow: 0 0 0 3px var(--lm-accent-soft); }
+}

@@ -724,6 +724,29 @@ export const deepDescriptions: Record<string, StructureContent> = {
       'Central retinal artery occlusion causes sudden, painless monocular vision loss with a pale retina and a cherry-red spot at the fovea.',
     related: ['optic-nerve', 'brain.optic-chiasm', 'lateral-geniculate-body']
   },
+  'eyeball': {
+    description:
+      'The eyeball is a sphere about 24 mm across lying in the front of the orbit. Its tough white outer coat, the sclera, covers the posterior five sixths and is continuous in front with the clear cornea at the limbus. Inside lie the uveal tract (choroid, ciliary body and iris) and, innermost, the retina. The optic nerve leaves the back of the globe about 3 mm to the nasal side of the posterior pole, so the optic disc, the blind spot, lies medial to the fovea.',
+    supply: 'Ophthalmic artery, through the central retinal artery and the short and long posterior ciliary arteries.',
+    innervation: 'Sensory: nasociliary branch of the ophthalmic nerve (CN V1); autonomic fibres through the ciliary ganglion.',
+    clinical: 'An axial length well above 24 mm usually means myopia, and a short eye hyperopia; high myopia stretches the posterior sclera and retina and predisposes to retinal detachment.',
+    related: ['cornea', 'iris', 'retina', 'optic-nerve']
+  },
+  'cornea': {
+    description:
+      'The cornea is the clear, avascular front sixth of the outer coat of the eye, about 11.5 mm across and 0.5 mm thick at its centre. Its curved air–tear interface provides about two thirds of the eye’s focusing power. It is nourished by the tear film and aqueous humour and is among the most densely innervated tissues in the body, which is why the corneal (blink) reflex is so brisk.',
+    innervation: 'Long ciliary nerves from the nasociliary nerve (CN V1).',
+    clinical: 'The corneal reflex tests the trigeminal (afferent) and facial (efferent) nerves; loss of it on one side points to a lesion of either.',
+    related: ['eyeball', 'iris']
+  },
+  'iris': {
+    description:
+      'The iris is the pigmented diaphragm behind the cornea that surrounds the pupil and divides the anterior from the posterior chamber. The sphincter pupillae, supplied by parasympathetic fibres from the Edinger–Westphal nucleus through the oculomotor nerve and ciliary ganglion, constricts the pupil; the dilator pupillae, supplied by sympathetic fibres from the superior cervical ganglion, widens it.',
+    supply: 'Long posterior and anterior ciliary arteries, forming the major arterial circle of the iris.',
+    innervation: 'Parasympathetic (CN III, via the ciliary ganglion) to the sphincter; sympathetic to the dilator.',
+    clinical: 'A fixed, dilated pupil can be the first sign of oculomotor nerve compression by uncal herniation or a posterior communicating artery aneurysm; a small pupil with ptosis suggests Horner syndrome.',
+    related: ['cornea', 'eyeball', 'optic-nerve']
+  },
   'optic-nerve': {
     description:
       'The optic nerve is formed by the axons of retinal ganglion cells, which leave the eyeball at the optic disc and pass through the orbit and the optic canal to join the optic chiasm. Developmentally a central nervous system tract rather than a true peripheral nerve, it is myelinated by oligodendrocytes and ensheathed by dura, arachnoid and pia mater. The subarachnoid space therefore extends along the nerve to the back of the eyeball.',

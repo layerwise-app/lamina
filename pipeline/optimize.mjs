@@ -8,10 +8,15 @@
  * Geometry: weld + dedup, positions quantized to 14 bits and normals to 10 bits
  * on one grid per organ (so neighbouring meshes stay watertight), then
  * EXT_meshopt_compression. Custom baked attributes (_DCAV, _FIBER, _ELEC,
- * _PATH) stay float so the shaders read millimetres and angles directly.
+ * _PATH, _CTX) stay float so the shaders read millimetres and angles directly.
  *
- * Texture: one tileable tissue-detail map (fibre striation, mottling, grain)
- * is generated procedurally and encoded as KTX2 (UASTC + Zstandard, mipmaps).
+ * Textures, all tileable, generated procedurally and encoded as KTX2
+ * (UASTC + Zstandard, mipmaps):
+ *   tissue-detail     R fat-lobule height, G mottling, B grain
+ *   tissue-normal-a   RG wrinkles (pericardium, dura), BA fat lobules
+ *   tissue-normal-b   RG fine grain (valves, vessel walls), BA soft relief (cortex)
+ * Muscle-fibre striation is not a texture: the shader draws it along the baked
+ * fibre direction. `node pipeline/optimize.mjs --textures` rebuilds only these.
  *
  * Budget (config.assets.budget): every file must stay under 20 MB and all of
  * public/models under 60 MB; the build fails otherwise.
@@ -179,26 +184,127 @@ function fbm(u, v, period, octaves, seed) {
 
 export async function tissueDetailPixels(size = 512) {
   const data = new Uint8Array(size * size * 4);
+  // R: fat lobule height, tiling exactly like the lobule normal map (darkens the creases)
+  const { lobule } = heightFields(size);
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const h of lobule) {
+    lo = Math.min(lo, h);
+    hi = Math.max(hi, h);
+  }
   for (let j = 0; j < size; j++) {
     for (let i = 0; i < size; i++) {
       const u = i / size;
       const v = j / size;
-      // R: fibre striation along u, wavering slightly
-      const warp = fbm(u, v, 4, 3, 11) * 0.9;
-      const stripes = 0.5 + 0.5 * Math.sin(2 * Math.PI * (v * 48 + warp * 3));
-      const fibre = 0.55 * stripes + 0.45 * fbm(u, v, 32, 2, 17);
       // G: soft mottling (vascular blush, cell clusters)
       const mottle = fbm(u, v, 6, 4, 23);
       // B: fine grain
       const grain = fbm(u, v, 64, 2, 31);
       const k = (j * size + i) * 4;
-      data[k] = Math.round(255 * fibre);
+      data[k] = Math.round((255 * (lobule[j * size + i] - lo)) / (hi - lo));
       data[k + 1] = Math.round(255 * mottle);
       data[k + 2] = Math.round(255 * grain);
       data[k + 3] = 255;
     }
   }
   return data;
+}
+
+/** Periodic Worley noise: distances to the nearest and second-nearest jittered cell point. */
+function worley(u, v, cells, seed) {
+  const x = u * cells;
+  const y = v * cells;
+  const xi = Math.floor(x);
+  const yi = Math.floor(y);
+  let f1 = 9;
+  let f2 = 9;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const cx = xi + dx;
+      const cy = yi + dy;
+      const wx = ((cx % cells) + cells) % cells;
+      const wy = ((cy % cells) + cells) % cells;
+      const px = cx + 0.15 + 0.7 * hash(wx, wy, seed);
+      const py = cy + 0.15 + 0.7 * hash(wx, wy, seed + 7);
+      const d = Math.hypot(px - x, py - y);
+      if (d < f1) {
+        f2 = f1;
+        f1 = d;
+      } else if (d < f2) f2 = d;
+    }
+  }
+  return [f1, f2];
+}
+
+/**
+ * Tileable height fields for the detail normal maps (0..1):
+ *   wrinkle: fine crossing creases of a fibrous membrane (pericardium, dura)
+ *   lobule:  rounded fat lobules separated by soft creases (epicardial fat)
+ *   grain:   fine fibrous grain (valve leaflets, vessel walls, muscle surface)
+ *   soft:    gentle low bumps (gray and white matter, serous films)
+ */
+export function heightFields(size) {
+  const fields = { wrinkle: new Float32Array(size * size), lobule: new Float32Array(size * size), grain: new Float32Array(size * size), soft: new Float32Array(size * size) };
+  for (let j = 0; j < size; j++) {
+    for (let i = 0; i < size; i++) {
+      const u = i / size;
+      const v = j / size;
+      const k = j * size + i;
+      const ridge = (n) => 1 - Math.abs(2 * n - 1);
+      const w1 = ridge(fbm(u + 0.3 * fbm(u, v, 4, 2, 41), v, 6, 3, 43));
+      const w2 = ridge(fbm(u, v + 0.3 * fbm(u, v, 4, 2, 47), 10, 2, 53));
+      fields.wrinkle[k] = 0.6 * w1 ** 3 + 0.4 * w2 ** 2;
+      const [f1, f2] = worley(u + 0.04 * fbm(u, v, 8, 2, 61), v + 0.04 * fbm(u, v, 8, 2, 67), 11, 71);
+      const dome = Math.max(0, 1 - f1 * f1 * 1.6);
+      const crease = Math.min(1, (f2 - f1) / 0.22);
+      fields.lobule[k] = 0.55 * dome + 0.45 * Math.sqrt(crease) + 0.06 * fbm(u, v, 48, 2, 73);
+      fields.grain[k] = 0.7 * fbm(u, v, 48, 2, 79) + 0.3 * fbm(u * 1, v, 96, 1, 83);
+      fields.soft[k] = fbm(u, v, 8, 3, 89);
+    }
+  }
+  return fields;
+}
+
+/** Tangent-space normal xy (0..255) of a periodic height field. */
+function normalXY(h, size, strength, out, offset) {
+  for (let j = 0; j < size; j++) {
+    for (let i = 0; i < size; i++) {
+      const at = (x, y) => h[((y + size) % size) * size + ((x + size) % size)];
+      const dx = (at(i + 1, j) - at(i - 1, j)) * strength * size / 2;
+      const dy = (at(i, j + 1) - at(i, j - 1)) * strength * size / 2;
+      const len = Math.hypot(dx, dy, 1);
+      const k = (j * size + i) * 4 + offset;
+      out[k] = Math.round(255 * (0.5 - (0.5 * dx) / len));
+      out[k + 1] = Math.round(255 * (0.5 - (0.5 * dy) / len));
+    }
+  }
+}
+
+async function encodeKtx2(raw, size, file, perceptual) {
+  const png = await sharp(Buffer.from(raw), { raw: { width: size, height: size, channels: 4 } }).png().toBuffer();
+  const imageDecoder = async (buffer) => {
+    const { data, info } = await sharp(buffer).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    return { data: new Uint8Array(data), width: info.width, height: info.height };
+  };
+  const ktx2 = await encodeToKTX2(new Uint8Array(png), { isUASTC: true, generateMipmap: true, needSupercompression: true, isPerceptual: perceptual, imageDecoder });
+  const dir = join(modelsDir, 'textures');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, file), ktx2);
+  console.log(`  textures/${file}  ${(ktx2.byteLength / 1024).toFixed(0)} KB`);
+}
+
+/** Two RGBA normal maps, two patterns each (xy in RG and BA; z is rebuilt in the shader). */
+async function buildNormalTextures() {
+  const size = 512;
+  const f = heightFields(size);
+  const a = new Uint8Array(size * size * 4);
+  const b = new Uint8Array(size * size * 4);
+  normalXY(f.wrinkle, size, 0.035, a, 0);
+  normalXY(f.lobule, size, 0.06, a, 2);
+  normalXY(f.grain, size, 0.03, b, 0);
+  normalXY(f.soft, size, 0.05, b, 2);
+  await encodeKtx2(a, size, 'tissue-normal-a.ktx2', false);
+  await encodeKtx2(b, size, 'tissue-normal-b.ktx2', false);
 }
 
 async function buildTexture() {
@@ -250,11 +356,18 @@ export async function optimizeAll(organs = ['heart', 'brain']) {
   const io = new NodeIO().registerExtensions([KHRMeshQuantization, EXTMeshoptCompression]).registerDependencies({ 'meshopt.encoder': MeshoptEncoder });
   for (const organ of organs) await optimizeOrgan(io, organ);
   await buildTexture();
+  await buildNormalTextures();
   copyTranscoder();
   checkBudget();
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1] && process.argv.includes('--textures')) {
+  // only the tiling textures
+  Promise.all([buildTexture(), buildNormalTextures()]).catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+} else if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const organs = process.argv.slice(2).filter((a) => a === 'heart' || a === 'brain');
   optimizeAll(organs.length ? organs : ['heart', 'brain']).catch((err) => {
     console.error(err);

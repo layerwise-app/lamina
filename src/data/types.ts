@@ -40,7 +40,10 @@ export type Tissue =
   | 'arachnoid'
   | 'pia'
   | 'sinus'
-  | 'retina';
+  | 'retina'
+  | 'sclera'
+  | 'cornea'
+  | 'iris';
 
 export type Side = 'left' | 'right';
 

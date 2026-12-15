@@ -4,7 +4,7 @@
 import * as THREE from 'three/webgpu';
 import { config } from '~/config/lamina.config';
 import { cortexEntryFor, languageAreas } from '~/data/brain/cortex-maps';
-import type { ObjectState } from '~/viewer/materials';
+import { type ObjectState, U } from '~/viewer/materials';
 import type { Viewer } from '~/viewer/viewer';
 import type { AtlasState, CortexColoring, Store } from './store';
 
@@ -42,18 +42,34 @@ export function bindViewer(viewer: Viewer, store: Store<AtlasState>, opts: { fac
 
 const hex = (c: string) => new THREE.Color(c);
 
+const TERR_CODE: Record<string, number> = { aca: 1, mca: 2, pca: 3, cerebellar: 4 };
+
 export function applyCortex(viewer: Viewer, mode: CortexColoring) {
   const maps = config.maps;
+  // border zones: each cortex patch's territory, by its index in the model's cortex list
+  const ids = (viewer.model.manifest?.meta?.cortexIds ?? []) as string[];
+  const terrOf = (id: string) => {
+    const e = cortexEntryFor(id);
+    const t = e?.territory ?? e?.sharedTerritories?.[0];
+    return t ? (TERR_CODE[t] ?? 0) : 0;
+  };
+  U.hatchOn.value = mode === 'territory' ? 1 : 0;
+  const arr = U.terrOf.array as number[];
+  ids.forEach((id, i) => {
+    if (i < arr.length) arr[i] = terrOf(id);
+  });
+  const colors = U.terrColor.array as THREE.Color[];
+  for (const [t, code] of Object.entries(TERR_CODE)) colors[code]?.set(maps.territory[t as keyof typeof maps.territory] ?? maps.unassigned);
   for (const [id, mesh] of viewer.model.meshes) {
     const lw = mesh.userData.lw as ObjectState;
     lw.override = [0, 0, 0, 0];
     lw.override2 = [0, 0, 0, 0];
+    lw.terr = terrOf(id);
     if (mode === 'none') continue;
     const layer = viewer.model.layerOf.get(id);
     if (layer !== 'cortex') continue;
     const e = cortexEntryFor(id);
     let color: string | null = null;
-    let color2: string | null = null;
     if (mode === 'lobe') color = e?.lobe ? maps.lobe[e.lobe] : maps.unassigned;
     if (mode === 'function') {
       const lang = e?.functional && languageAreas.includes(e.functional);
@@ -62,15 +78,10 @@ export function applyCortex(viewer: Viewer, mode: CortexColoring) {
       else color = null;
     }
     if (mode === 'territory') {
+      // one colour per gyrus; the border zones between territories are hatched in the shader
       if (e?.territory) color = maps.territory[e.territory];
-      else if (e?.sharedTerritories?.length) {
-        color = maps.territory[e.sharedTerritories[0]];
-        color2 = maps.territory[e.sharedTerritories[1] ?? e.sharedTerritories[0]];
-      } else color = maps.unassigned;
-      if (e?.watershed?.length === 2) {
-        const other = e.watershed.find((t) => t !== e.territory) ?? e.watershed[1];
-        color2 = maps.territory[other];
-      }
+      else if (e?.sharedTerritories?.length) color = maps.territory[e.sharedTerritories[0]];
+      else color = maps.unassigned;
     }
     if (color) {
       const c = hex(color);
@@ -78,10 +89,6 @@ export function applyCortex(viewer: Viewer, mode: CortexColoring) {
     } else if (mode === 'function') {
       const c = hex(maps.unassigned);
       lw.override = [c.r, c.g, c.b, 0.55];
-    }
-    if (color2) {
-      const c = hex(color2);
-      lw.override2 = [c.r, c.g, c.b, 0.85];
     }
   }
 }

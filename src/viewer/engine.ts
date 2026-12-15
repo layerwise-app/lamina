@@ -7,8 +7,9 @@
  */
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { U } from './materials';
+import { createPostChain, type PostChain } from './post';
+import { studioScene } from './studio';
 
 export type Backend = 'webgpu' | 'webgl';
 export type FrameCallback = (dt: number, t: number) => void;
@@ -16,6 +17,8 @@ export type FrameCallback = (dt: number, t: number) => void;
 export interface EngineOptions {
   forceWebGL?: boolean;
   reducedMotion?: boolean;
+  /** screen-space ambient occlusion (default on) */
+  ao?: boolean;
 }
 
 export class Engine {
@@ -36,6 +39,7 @@ export class Engine {
   private slowFor = 0;
   private fastFor = 0;
   private disposed = false;
+  post: PostChain | null = null;
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -57,20 +61,30 @@ export class Engine {
     renderer.setPixelRatio(this.baseDpr);
     this.stats.dpr = this.baseDpr;
 
+    // studio environment (pre-filtered softboxes) for reflections and ambient light
     const pmrem = new THREE.PMREMGenerator(renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.55;
+    this.scene.environment = pmrem.fromScene(studioScene(), 0.035).texture;
+    this.scene.environmentIntensity = 0.7;
+    pmrem.dispose();
 
-    // soft studio lighting: warm key, cool fill, gentle rim
-    const hemi = new THREE.HemisphereLight('#dfe8f5', '#4a3a36', 0.55);
-    const key = new THREE.DirectionalLight('#fff4e8', 2.1);
-    key.position.set(0.6, 1.1, 1.3);
-    const fill = new THREE.DirectionalLight('#cfe0ff', 0.8);
-    fill.position.set(-1.2, 0.2, 0.6);
-    const rim = new THREE.DirectionalLight('#ffffff', 0.9);
-    rim.position.set(-0.3, 0.6, -1.4);
+    // camera-relative soft key, fill and rim, so the organ reads well from every side
+    const key = new THREE.DirectionalLight('#fff2e4', 2.2);
+    key.position.set(-0.7, 1.0, 1.2);
+    const fill = new THREE.DirectionalLight('#d6e4ff', 0.75);
+    fill.position.set(1.3, 0.1, 0.7);
+    const rim = new THREE.DirectionalLight('#ffffff', 1.5);
+    rim.position.set(0.4, 0.7, -1.5);
     this.camera.add(key, fill, rim);
-    this.scene.add(hemi, this.camera);
+    this.scene.add(new THREE.HemisphereLight('#e4ebf5', '#3d3330', 0.35), this.camera);
+
+    // screen-space ambient occlusion (GTAO on WebGPU, SSAO on WebGL 2)
+    if (this.opts.ao !== false) {
+      try {
+        this.post = createPostChain(renderer, this.scene, this.camera, this.backend);
+      } catch {
+        this.post = null;
+      }
+    }
 
     const controls = new OrbitControls(this.camera, this.canvas);
     controls.enableDamping = true;
@@ -111,6 +125,20 @@ export class Engine {
     return Math.max(0.3, (w - this.insets.left - this.insets.right) / Math.max(1, h - this.insets.bottom));
   }
 
+  /** Fractions of the canvas width and height left uncovered by the panels. */
+  freeFraction() {
+    const w = this.canvas.clientWidth || 1;
+    const h = this.canvas.clientHeight || 1;
+    return { x: Math.max(0.2, (w - this.insets.left - this.insets.right) / w), y: Math.max(0.2, (h - this.insets.bottom) / h) };
+  }
+
+  /** The uncovered part of the canvas in normalised device coordinates. */
+  freeNdc() {
+    const w = this.canvas.clientWidth || 1;
+    const h = this.canvas.clientHeight || 1;
+    return { x0: -1 + (2 * this.insets.left) / w, x1: 1 - (2 * this.insets.right) / w, y0: -1 + (2 * this.insets.bottom) / h, y1: 1 };
+  }
+
   resize() {
     if (!this.renderer) return;
     const w = this.canvas.clientWidth || 1;
@@ -147,7 +175,8 @@ export class Engine {
     U.time.value = now / 1000;
     this.controls.update(dt);
     for (const cb of this.callbacks) cb(dt, now / 1000);
-    this.renderer.render(this.scene, this.camera);
+    if (this.post) this.post.render();
+    else this.renderer.render(this.scene, this.camera);
     this.adapt(dt * 1000);
   };
 
@@ -181,6 +210,7 @@ export class Engine {
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.resizeObserver?.disconnect();
     this.controls?.dispose();
+    this.post?.dispose();
     this.renderer?.dispose();
   }
 }

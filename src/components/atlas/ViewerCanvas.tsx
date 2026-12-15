@@ -22,6 +22,7 @@ export function ViewerCanvas({ organ, idleRotate = false, interactive = true, de
   const selected = useAtlas((s) => s.selected);
   const hovered = useAtlas((s) => s.hovered);
   const [hoverAt, setHoverAt] = useState<{ x: number; y: number } | null>(null);
+  const [viewLabels, setViewLabels] = useState<{ text: string; x: number; y: number; visible: boolean }[] | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -60,7 +61,8 @@ export function ViewerCanvas({ organ, idleRotate = false, interactive = true, de
               else if (!id) store.set({ selected: null, isolate: false });
             },
             label: (layout) => placeLabel(layout, labelRef.current, lineRef.current, dotRef.current),
-            plane: (offset) => store.set({ planeOffset: offset })
+            plane: (offset) => store.set({ planeOffset: offset }),
+            viewLabels: (labels) => setViewLabels(labels)
           },
           { forceWebGL: params.get('renderer') === 'webgl', reducedMotion: reduced, idleRotate, interactive }
         );
@@ -76,7 +78,7 @@ export function ViewerCanvas({ organ, idleRotate = false, interactive = true, de
         const loadPromise = viewer.load(abort.signal);
         if (panels || insets) {
           // keep the model centred between the side panels (desktop) or above the bottom bar (phones)
-          const ins = insets ?? { desktop: [284, 364] as [number, number], mobileBottom: 48 };
+          const ins = insets ?? { desktop: [308, 364] as [number, number], mobileBottom: 48 };
           const mq = window.matchMedia('(min-width: 1024px)');
           const apply = () => (mq.matches ? viewer?.engine.setInsets(ins.desktop[0], ins.desktop[1], 0) : viewer?.engine.setInsets(0, 0, ins.mobileBottom));
           apply();
@@ -146,6 +148,13 @@ export function ViewerCanvas({ organ, idleRotate = false, interactive = true, de
           </div>
         ) : null}
       </div>
+      {viewLabels?.map((l) =>
+        l.visible ? (
+          <div key={l.text} className='pointer-events-none absolute left-0 top-0' style={{ transform: `translate(${l.x}px, ${l.y}px) translate(-50%, -50%)` }}>
+            <span className='lm-view-label whitespace-nowrap rounded-sm px-1.5 py-0.5 text-[0.75rem] font-semibold text-lm-ink'>{l.text}</span>
+          </div>
+        ) : null
+      )}
       {hoverName && hoverAt ? (
         <div className='lm-panel pointer-events-none fixed z-30 rounded px-2 py-1 text-xs text-lm-ink' style={{ left: hoverAt.x + 14, top: hoverAt.y + 12 }}>
           {hoverName}

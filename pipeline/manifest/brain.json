@@ -813,6 +813,15 @@
         ]
       }
     },
+    "eyeball": {
+      "build": "eye"
+    },
+    "cornea": {
+      "build": "eye"
+    },
+    "iris": {
+      "build": "eye"
+    },
     "optic-nerve": {
       "bp3d": {
         "left": [

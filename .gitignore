@@ -22,3 +22,6 @@ dist
 # Asset pipeline: raw downloads and intermediate builds stay out of git
 /pipeline/.sources/
 /pipeline/.work/
+
+# Python bytecode from the Blender scripts
+__pycache__/

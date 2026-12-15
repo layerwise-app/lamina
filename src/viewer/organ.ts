@@ -8,7 +8,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { MeshBVH } from 'three-mesh-bvh';
 import { config, type OrganKey } from '~/config/lamina.config';
 import type { Structure } from '~/data/types';
-import { capPlaneMaterial, capStencilMaterial, capsTissue, defaultObjectState, tissueMaterial, type ObjectState } from './materials';
+import { bakeMorphTargets, capPlaneMaterial, capStencilMaterial, capsTissue, defaultObjectState, tissueMaterial, type ObjectState } from './materials';
 
 export interface LayerManifest {
   id: string;
@@ -118,8 +118,12 @@ export class OrganModel {
       mesh.userData.id = id;
       mesh.userData.tissue = s.tissue;
       mesh.userData.layer = layer;
+      // leaflets and chordae: the open shape becomes plain attributes, blended in the shader
+      bakeMorphTargets(mesh.geometry);
       mesh.material = this.materialFor(s.tissue, 'solid', mesh);
       this.addCap(mesh, layer, s.tissue);
+      // rest pose is diastole: atrioventricular leaflets and their chordae open (the heart driver takes over when beating)
+      if (this.organ === 'heart' && mesh.morphTargetInfluences?.length && /^heart\.(mitral|tricuspid|chordae)\./.test(id)) mesh.morphTargetInfluences[0] = 1;
       mesh.frustumCulled = true;
       mesh.renderOrder = s.tissue === 'csf' || s.tissue === 'arachnoid' || s.tissue === 'pia' ? 2 : 0;
       this.root.add(mesh);
@@ -133,10 +137,12 @@ export class OrganModel {
   }
 
   materialFor(tissue: string, variant: 'solid' | 'ghost', mesh: THREE.Mesh) {
+    const morph = !!mesh.geometry.getAttribute('_open');
     const beating = this.organ === 'heart' && !!mesh.geometry.getAttribute('_dcav');
     const electrical = this.organ === 'heart' && !!mesh.geometry.getAttribute('_elec');
     const perfusion = this.organ === 'heart' && !!mesh.geometry.getAttribute('_path') && String(mesh.userData.id ?? mesh.name).startsWith('heart.coronary.');
-    return tissueMaterial(tissue, variant, { beating, electrical, perfusion });
+    const cortex = this.organ === 'brain' && !!mesh.geometry.getAttribute('_ctx');
+    return tissueMaterial(tissue, variant, { beating, electrical, perfusion, cortex, morph });
   }
 
   /* ---------------------------------------------------------------- */
@@ -170,10 +176,12 @@ export class OrganModel {
       group = { plane, clones: [] };
       this.capGroups.set(key, group);
     }
-    const clone = new THREE.Mesh(mesh.geometry, capStencilMaterial(!!mesh.geometry.getAttribute('_dcav') && this.organ === 'heart'));
+    const clone = new THREE.Mesh(mesh.geometry, capStencilMaterial(!!mesh.geometry.getAttribute('_dcav') && this.organ === 'heart', !!mesh.geometry.getAttribute('_open')));
     clone.name = `stencil:${mesh.name}`;
     clone.renderOrder = group.plane.userData.base as number;
     clone.userData.lw = mesh.userData.lw;
+    // share the open/closed weight, so the stencil follows the leaflets as they open and close
+    if (mesh.morphTargetInfluences) clone.morphTargetInfluences = mesh.morphTargetInfluences;
     clone.raycast = () => {};
     clone.visible = false;
     mesh.add(clone);
@@ -207,21 +215,68 @@ export class OrganModel {
     }
   }
 
+  /** a subsample of the organ's surface points (world space), for framing */
+  private samples: THREE.Vector3[] = [];
+  private sampleIds: string[] = [];
+
+  /**
+   * Bounding sphere of the organ itself: every mesh except the outer wrappings
+   * (pericardium, meninges) and the cranial nerves with the eyes in front.
+   */
   updateBounds() {
-    const box = new THREE.Box3();
-    for (const p of this.pickables.values()) {
-      if (this.layerOf.get(p.id) === 'pericardium' || this.layerOf.get(p.id) === 'dura') continue;
-      box.expandByPoint(p.center.clone().addScalar(p.radius));
-      box.expandByPoint(p.center.clone().subScalar(p.radius));
-    }
-    if (box.isEmpty())
-      for (const p of this.pickables.values()) {
-        box.expandByPoint(p.center.clone().addScalar(p.radius * 0.7));
-        box.expandByPoint(p.center.clone().subScalar(p.radius * 0.7));
+    const skip = new Set(['pericardium', 'dura', 'arachnoid', 'nerves']);
+    const pts: THREE.Vector3[] = [];
+    const ids: string[] = [];
+    const v = new THREE.Vector3();
+    for (const [id, mesh] of this.meshes) {
+      if (skip.has(this.layerOf.get(id) ?? '')) continue;
+      const pos = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const step = Math.max(1, Math.floor(pos.count / 1500));
+      for (let i = 0; i < pos.count; i += step) {
+        pts.push(v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld).clone());
+        ids.push(id);
       }
-    box.getBoundingSphere(this.bounds);
-    // a tighter radius than the box's corner sphere reads better on screen
-    this.bounds.radius *= 0.78;
+    }
+    if (!pts.length) {
+      for (const p of this.pickables.values()) pts.push(p.center.clone());
+      if (!pts.length) return;
+    }
+    const box = new THREE.Box3().setFromPoints(pts);
+    const c = box.getCenter(new THREE.Vector3());
+    let r = 0;
+    for (const p of pts) r = Math.max(r, p.distanceToSquared(c));
+    this.bounds.set(c, Math.sqrt(r));
+    this.samples = pts;
+    this.sampleIds = ids;
+  }
+
+  /**
+   * Extent of the organ projected onto a plane through ``o`` spanned by unit
+   * vectors ``u`` and ``w``, counting only samples that ``keep`` accepts
+   * (visible structures on the kept side of a cut).
+   */
+  extentOnPlane(o: THREE.Vector3, u: THREE.Vector3, w: THREE.Vector3, keep?: (p: THREE.Vector3, id: string) => boolean) {
+    let minU = Infinity;
+    let maxU = -Infinity;
+    let minW = Infinity;
+    let maxW = -Infinity;
+    const d = new THREE.Vector3();
+    for (let i = 0; i < this.samples.length; i++) {
+      const p = this.samples[i];
+      if (keep && !keep(p, this.sampleIds[i])) continue;
+      d.subVectors(p, o);
+      const a = d.dot(u);
+      const b = d.dot(w);
+      if (a < minU) minU = a;
+      if (a > maxU) maxU = a;
+      if (b < minW) minW = b;
+      if (b > maxW) maxW = b;
+    }
+    if (!Number.isFinite(minU)) {
+      const r = this.bounds.radius;
+      return { minU: -r, maxU: r, minW: -r, maxW: r };
+    }
+    return { minU, maxU, minW, maxW };
   }
 
   /** Bounding sphere of a set of structures. */

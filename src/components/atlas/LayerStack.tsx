@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { config, type LayerState } from '~/config/lamina.config';
 import { useAtlas, useAtlasStore } from '~/atlas/context';
 import { cn } from '~/lib/utils';
@@ -6,10 +6,13 @@ import { cn } from '~/lib/utils';
 const STATES: LayerState[] = ['on', 'ghost', 'off'];
 const STATE_LABEL: Record<LayerState, string> = { on: 'Shown', ghost: 'Ghost', off: 'Hidden' };
 
+const HINT_KEY = 'lamina:peel-hint';
+
 /**
- * The peel stack: layers listed outside → in. Drag the blade down the stack
- * (or use the arrow keys on it) to remove layers outside-in; each row also
- * cycles on → ghost → off.
+ * The peel stack: layers listed outside → in. Drag the "Peel" handle down the
+ * stack (or use the arrow keys on it) to remove layers outside-in; a dashed
+ * blade marks the cut. Each row also cycles on → ghost → off. First-time
+ * visitors get a one-line hint, dismissed for good once used or closed.
  */
 export function LayerStack() {
   const store = useAtlasStore();
@@ -22,7 +25,30 @@ export function LayerStack() {
   const extra = defs.filter((l) => !l.peel);
   const ROW = 30;
 
-  const setPeel = useCallback((v: number) => store.set({ peel: Math.max(0, Math.min(peelDefs.length - 1, v)) }), [store, peelDefs.length]);
+  const [hint, setHint] = useState(false);
+  useEffect(() => {
+    try {
+      setHint(window.localStorage.getItem(HINT_KEY) !== 'seen');
+    } catch {
+      setHint(false);
+    }
+  }, []);
+  const dismissHint = useCallback(() => {
+    setHint(false);
+    try {
+      window.localStorage.setItem(HINT_KEY, 'seen');
+    } catch {
+      /* private mode: the hint simply returns next visit */
+    }
+  }, []);
+
+  const setPeel = useCallback(
+    (v: number) => {
+      dismissHint();
+      store.set({ peel: Math.max(0, Math.min(peelDefs.length - 1, v)) });
+    },
+    [store, peelDefs.length, dismissHint]
+  );
 
   const onBladeDown = (e: React.PointerEvent) => {
     e.preventDefault();
@@ -70,7 +96,7 @@ export function LayerStack() {
           </button>
         ) : null}
       </div>
-      <div className='relative mt-1.5 flex'>
+      <div className='relative mt-0.5 flex pt-3'>
         <ol ref={listRef} className='relative flex-1'>
           {peelDefs.map((l, i) => {
             const peeled = i < Math.floor(peel);
@@ -85,25 +111,45 @@ export function LayerStack() {
             );
           })}
         </ol>
-        <div className='relative w-5 shrink-0' aria-hidden={false}>
-          <div className='absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-lm-line' />
+        {/* the blade: a dashed cut line across the stack at the current depth */}
+        <div aria-hidden className='pointer-events-none absolute left-0 right-[3.5rem] border-t border-dashed border-lm-accent/80 transition-[top] duration-75' style={{ top: 12 + peel * ROW }} />
+        <div className='relative w-[3.5rem] shrink-0'>
+          <div className='absolute bottom-1 left-1/2 top-3 w-px -translate-x-1/2 bg-lm-line' aria-hidden />
+          <div className='absolute left-1/2 top-0 w-0.5 -translate-x-1/2 rounded bg-lm-accent/70' style={{ height: 12 + peel * ROW }} aria-hidden />
           <div
             role='slider'
             tabIndex={0}
-            aria-label='Peel depth: drag down to remove layers from the outside in'
+            aria-label='Peel: drag down to remove layers from the outside in'
             aria-valuemin={0}
             aria-valuemax={peelDefs.length - 1}
             aria-valuenow={Math.round(peel)}
             aria-valuetext={peeledName ? `Removed through ${peeledName}` : 'All layers present'}
+            title='Drag down to peel layers away'
             onPointerDown={onBladeDown}
             onKeyDown={onBladeKey}
-            className='absolute left-1/2 flex h-5 w-5 -translate-x-1/2 -translate-y-1/2 cursor-ns-resize touch-none items-center justify-center rounded-full border border-lm-accent bg-[var(--lm-panel)] shadow-sm'
-            style={{ top: peel * ROW + 2 }}
+            className={cn(
+              'lm-peel-handle absolute left-1/2 flex h-6 -translate-x-1/2 -translate-y-1/2 cursor-grab touch-none select-none items-center gap-1 rounded-full border border-lm-accent bg-[var(--lm-panel)] pl-1.5 pr-2 text-[0.6875rem] font-semibold tracking-wide text-lm-ink shadow-sm active:cursor-grabbing',
+              hint && 'lm-peel-nudge'
+            )}
+            style={{ top: 12 + peel * ROW }}
           >
-            <span className='h-[3px] w-2.5 rounded bg-lm-accent' />
+            <svg width='8' height='12' viewBox='0 0 8 12' aria-hidden className='shrink-0 opacity-70'>
+              <path d='M4 0.5 7 3.5H1L4 0.5ZM4 11.5 1 8.5H7L4 11.5Z' fill='currentColor' />
+            </svg>
+            Peel
           </div>
         </div>
       </div>
+      {hint ? (
+        <div className='mt-2 flex items-start gap-2 rounded border border-lm-accent/60 bg-lm-accent-soft px-2 py-1.5 text-[0.75rem] leading-snug text-lm-ink' role='note'>
+          <span className='flex-1'>
+            Drag <b>Peel</b> down to strip the layers away, outside in.
+          </span>
+          <button type='button' onClick={dismissHint} className='shrink-0 text-[0.6875rem] text-lm-muted underline-offset-2 hover:text-lm-ink hover:underline'>
+            Got it
+          </button>
+        </div>
+      ) : null}
       {extra.length ? (
         <ul className='mt-2 border-t border-lm-line pt-1.5'>
           {extra.map((l) => (

@@ -159,7 +159,7 @@ export function AtlasShell({ organ, modes, intro, leftExtra, modePanel, stage, c
         {/* desktop columns */}
         {/* a stage (the neuron close-up) replaces the organ, so its layer controls step aside */}
         {stage ? null : (
-          <aside aria-label='Layers, sections and structures' className='lm-panel lm-no-print absolute bottom-3 left-3 top-3 hidden w-[17rem] flex-col gap-4 overflow-hidden rounded-md p-3 lg:flex'>
+          <aside aria-label='Layers, sections and structures' className='lm-panel lm-no-print absolute bottom-3 left-3 top-3 hidden w-[18.5rem] flex-col gap-4 overflow-hidden rounded-md p-3 lg:flex'>
             {left}
           </aside>
         )}
@@ -202,7 +202,7 @@ export function AtlasShell({ organ, modes, intro, leftExtra, modePanel, stage, c
           </div>
         ) : null}
         {selected && sheet === 'none' ? <MobilePeek /> : null}
-        <a href='https://layerwise.app' target='_blank' rel='noopener' className={cn('lm-no-print absolute bottom-[3.6rem] left-3 hidden text-[0.6875rem] text-lm-muted hover:text-lm-ink lg:bottom-1 lg:block', stage ? 'lg:left-3' : 'lg:left-[18.5rem]')}>
+        <a href='https://layerwise.app' target='_blank' rel='noopener' className={cn('lm-no-print absolute bottom-[3.6rem] left-3 hidden text-[0.6875rem] text-lm-muted hover:text-lm-ink lg:bottom-1 lg:block', stage ? 'lg:left-3' : 'lg:left-[20rem]')}>
           Powered by Layerwise
         </a>
       </div>

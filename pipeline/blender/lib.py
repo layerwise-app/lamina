@@ -522,6 +522,34 @@ def ellipsoid(center, axes, radii, rings=12, segs=18):
     return compact_degenerate(np.array(V), np.array(T, dtype=np.int32))
 
 
+def revolve(profile, center, axis, segs=48):
+    """Surface of revolution. ``profile`` is a closed loop of (x, r) points: x
+    along ``axis`` from ``center``, r the distance from the axis (r = 0 at a
+    pole). Returns a closed mesh."""
+    prof = np.asarray(profile, dtype=np.float64)
+    a = normalize(np.asarray(axis, dtype=np.float64))
+    u = normalize(np.cross(a, [0.0, 0.0, 1.0] if abs(a[2]) < 0.9 else [1.0, 0.0, 0.0]))
+    w = np.cross(a, u)
+    ang = np.linspace(0, 2 * np.pi, segs, endpoint=False)
+    ring = np.cos(ang)[:, None] * u + np.sin(ang)[:, None] * w
+    n = len(prof)
+    V = (np.asarray(center)[None, None, :] + prof[:, 0][:, None, None] * a[None, None, :] + prof[:, 1][:, None, None] * ring[None, :, :]).reshape(-1, 3)
+    T = []
+    for i in range(n):
+        i2 = (i + 1) % n
+        for j in range(segs):
+            j2 = (j + 1) % segs
+            a0, b0, c0, d0 = i * segs + j, i * segs + j2, i2 * segs + j, i2 * segs + j2
+            T += [[a0, c0, b0], [b0, c0, d0]]
+    V, T = np.asarray(V), np.array(T, dtype=np.int32)
+    # weld the collapsed rings at the poles so the surface is closed
+    key = np.round(V / 1e-4).astype(np.int64)
+    _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    T = first[inv.ravel()][T]
+    keep = (T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 0] != T[:, 2])
+    return compact(V, T[keep])
+
+
 def compact_degenerate(V, T):
     keep = (T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 0] != T[:, 2])
     return V, T[keep]
@@ -651,7 +679,7 @@ def export_glb(path, objects):
         export_texcoords=False,
         export_materials='NONE',
         export_morph=True,
-        export_morph_normal=False,
+        export_morph_normal=True,
         export_attributes=True,
         export_extras=True,
         export_animations=False,

@@ -171,21 +171,27 @@ node pipeline/icons.mjs        # favicons and app icons from public/logo.svg
 - `pipeline/manifest/<organ>.json` lists where each mesh ID comes from: a
   BodyParts3D element, an HRA node, or a generator in
   `pipeline/blender/<organ>.py` for built layers such as the pericardium,
-  epicardial fat, endocardium, meninges, subarachnoid space, chordae and
-  conduction system.
+  epicardial fat, endocardium, meninges, subarachnoid space, valve leaflets,
+  chordae, conduction system and eyeballs. The parametric heart parts
+  (leaflets, semilunar cusps, chordae, Purkinje trees) live in
+  `pipeline/blender/heart_parts.py`.
 - The Blender scripts also bake the runtime data: chamber-cavity distances for
   the wall motion, fibre directions, activation coordinates, coronary path
-  lengths, valve open/closed shape keys, flow centrelines and section planes.
+  lengths, valve open/closed shape keys, flow centrelines, section planes
+  (including the plane of the cardiac base) and, for every cortex patch, its
+  sulcal depth and nearest neighbouring gyrus (`_CTX`), which drive the sulcal
+  shading and the arterial border-zone hatch.
 - **Stable IDs.** The build fails if a mesh has no structure entry or an entry
   has no mesh. `tests/models.test.ts` checks the same thing against the
   committed files.
 - **Compression** (`pipeline/optimize.mjs`): weld, quantize, rewind any
-  inward-facing surfaces, EXT_meshopt_compression, and one KTX2 tissue-detail
-  texture. Each organ loads lazily, one layer file at a time, outer layers
+  inward-facing surfaces, EXT_meshopt_compression, and three tileable KTX2
+  textures: a tissue-detail map and two detail normal maps (wrinkles, fat
+  lobules, fine grain, soft relief). Each organ loads lazily, one layer file at a time, outer layers
   first.
 - **Budget**: every file must be under 20 MB and all models together under
   60 MB (`config.assets.budget`). Both the pipeline and the tests enforce it.
-  At present the models total about 13 MB.
+  At present the models total about 15.5 MB.
 
 ### Replacing a model
 
@@ -198,6 +204,15 @@ node pipeline/icons.mjs        # favicons and app icons from public/logo.svg
 4. Commit `public/models/<organ>/` and `public/og/`.
 
 ## Rendering notes
+
+- Tissues are physically based: a studio environment (key, fill and rim
+  softboxes) with matching lights, a wrap-diffuse translucency term,
+  clearcoat on moist serous surfaces, triplanar detail normal maps, and muscle
+  striation following the baked fibre angle. Ambient occlusion is GTAO on
+  WebGPU and SSAO on WebGL 2, in the TSL post-processing chain.
+- Presets and sections fit what is on screen (the kept side of a cut, without
+  hidden structures) to about 65% of the free viewport height, centred between
+  the side panels.
 
 - WebGPU is used where available, and WebGL 2 otherwise (`?renderer=webgl`
   forces it). The two look the same apart from particle counts.

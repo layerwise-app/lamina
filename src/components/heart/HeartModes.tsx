@@ -378,7 +378,7 @@ function ElectricalPanel() {
       </fieldset>
       <EcgStrip result={result} onScrubStart={() => store.set({ playing: false })} />
       <div>
-        <div className='h-2.5 rounded-sm' style={{ background: 'linear-gradient(90deg, rgb(250,230,140) 0%, rgb(237,115,64) 35%, rgb(158,36,89) 70%, rgb(61,31,107) 100%)' }} aria-hidden='true' />
+        <div className='h-2.5 rounded-sm' style={{ background: 'linear-gradient(90deg, rgb(247,199,77) 0%, rgb(237,115,64) 35%, rgb(158,36,89) 70%, rgb(61,31,107) 100%)' }} aria-hidden='true' />
         <div className='lm-num relative mt-1 h-4 text-[0.6875rem] text-lm-muted'>
           <span className='absolute left-0'>0</span>
           <span className='absolute left-[30%] -translate-x-1/2 border-l border-lm-muted pl-1'>QRS {qrsAt}</span>

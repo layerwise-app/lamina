@@ -151,7 +151,8 @@ export class HeartDriver {
       U.laScale.value = 1;
       U.raScale.value = 1;
     }
-    if (!this.flags.motion && !this.flags.flow) for (const v of this.valves) v.mesh.morphTargetInfluences![0] = 0;
+    // at rest the heart shows diastole, as in the textbook sections: AV valves open, semilunar valves closed
+    if (!this.flags.motion && !this.flags.flow) for (const v of this.valves) v.mesh.morphTargetInfluences![0] = !this.viewer.valvesClosed && (v.kind === 'mitral' || v.kind === 'tricuspid') ? 1 : 0;
   }
 
   seek(t: number) {

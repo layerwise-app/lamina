@@ -431,6 +431,56 @@ for side, sgn in (('l', 1.0), ('r', -1.0)):
     conform(mid, B, clearance=0.2)
 
 # ---------------------------------------------------------------------------
+# Eyes: a 24 mm globe on the end of each optic nerve, which leaves it
+# posteromedially; sclera, cornea, iris and the optic part of the retina
+# ---------------------------------------------------------------------------
+
+EYE_R = 12.0
+fwd = np.array([0.0, -1.0, 0.0])  # anterior
+
+
+def eye_parts(c, lateral):
+    """Meshes for one eye centred at ``c``, optic axis forward."""
+    th_l = math.acos(10.5 / EYE_R)  # the limbus: where the cornea meets the sclera
+    arc = lambda r, t0, t1, n=28: [(r * math.cos(t), r * math.sin(t)) for t in np.linspace(t0, t1, n)]
+    sclera = arc(EYE_R, th_l, math.pi) + arc(EYE_R - 0.8, math.pi, th_l + 0.02)
+    d_c = 10.5 - math.sqrt(7.8 ** 2 - 5.8 ** 2)  # cornea sphere centre along the axis
+    cornea = [(d_c + x, y) for x, y in arc(7.8, 0.0, math.asin(5.8 / 7.8), 18)] + \
+             [(d_c + x, y) for x, y in arc(7.25, math.asin(5.55 / 7.25), 0.0, 18)]
+    iris = [(8.0, 2.0), (8.3, 3.6), (8.15, 5.65), (7.6, 5.65), (7.75, 3.6), (7.45, 2.0)]
+    retina = arc(EYE_R - 0.85, math.radians(62), math.pi, 24) + arc(EYE_R - 1.15, math.pi, math.radians(62), 24)
+    return {k: revolve(pr, c, fwd, 56) for k, pr in (('eyeball', sclera), ('cornea', cornea), ('iris', iris), ('retina', retina))}
+
+
+eye_centres = {}
+for side, sgn in (('l', 1.0), ('r', -1.0)):
+    nid = f'brain.{side}.optic-nerve'
+    Vn, Tn = src[nid]
+    old_eye = C(f'brain.{side}.retina')
+    d_old = np.linalg.norm(Vn - old_eye, axis=1)
+    ne = Vn[d_old < d_old.min() + 1.5].mean(axis=0)  # anterior end of the nerve
+    lateral = np.array([sgn, 0.0, 0.0])
+    # the nerve meets the globe about 3 mm nasal to the posterior pole
+    c = ne + fwd * math.sqrt(EYE_R ** 2 - 3.0 ** 2) + lateral * 3.0
+    # keep the globe clear of the frontal lobe: move it down (and the nerve end with it)
+    for _ in range(8):
+        probe = c + np.array([[0, 0, 1.0], [0, -0.7, 0.7], [0.7 * sgn, 0, 0.7], [0, 0.7, 0.7], [-0.7 * sgn, 0, 0.7]]) * EYE_R
+        gap = float(grid.sample(B, probe).min())
+        if gap > 2.5:
+            break
+        c = c + np.array([0.0, -0.4, -1.0]) * (2.5 - gap + 0.5)
+    ne_new = c - fwd * math.sqrt(EYE_R ** 2 - 3.0 ** 2) - lateral * 3.0
+    shift = ne_new - ne
+    if np.linalg.norm(shift) > 0.05:
+        fall = np.clip(1.0 - (d_old - d_old.min()) / 18.0, 0, 1) ** 2
+        src[nid] = (Vn + fall[:, None] * shift, Tn)
+        log('eye', side, 'moved', round(float(np.linalg.norm(shift)), 1), 'mm clear of the frontal lobe')
+    eye_centres[side] = c
+    for k, (V, T) in eye_parts(c, lateral).items():
+        src[f'brain.{side}.{k}'] = (V, T)
+    log('eye', side, 'centre', np.round(c, 1))
+
+# ---------------------------------------------------------------------------
 # Built structures inside the brain
 # ---------------------------------------------------------------------------
 
@@ -722,6 +772,56 @@ for mid, (V, T) in src.items():
 log('meshes', len(objects), 'faces', sum(len(o.data.polygons) for o in objects.values()))
 
 # ---------------------------------------------------------------------------
+# Cortex attributes (_CTX): sulcal depth below a closed envelope of each
+# hemisphere (mm); the nearest neighbouring gyrus (index into meta.cortexIds)
+# and the distance to it (mm), for border-zone maps drawn at runtime
+# ---------------------------------------------------------------------------
+
+cortex_ids = sorted(m for m in objects if layer_of(m) == 'cortex')
+cidx = {m: i for i, m in enumerate(cortex_ids)}
+env = {
+    'l': closing(grid, grid.sdf(*join_arrays([src[m] for m in cerebrum_ids if m.startswith('brain.l.')])), 7.0),
+    'r': closing(grid, grid.sdf(*join_arrays([src[m] for m in cerebrum_ids if m.startswith('brain.r.')])), 7.0),
+    'c': closing(grid, grid.sdf(*join_arrays([src[m] for m in cerebellum_ids])), 2.5),
+}
+cV = {m: obj_vertices(objects[m]) for m in cortex_ids}
+allP = np.concatenate([cV[m] for m in cortex_ids])
+allL = np.concatenate([np.full(len(cV[m]), cidx[m]) for m in cortex_ids])
+kd_all = kd_from_points(allP)
+# vertices that touch another gyrus, and which one
+touch = np.full(len(allP), -1)
+for i, p in enumerate(allP):
+    for _, j, dist in kd_all.find_n(p, 10):
+        if dist > 2.0:
+            break
+        if allL[j] != allL[i]:
+            touch[i] = allL[j]
+            break
+off = 0
+for m in cortex_ids:
+    V = cV[m]
+    n = len(V)
+    key = 'c' if m in cerebellum_ids else ('l' if m.startswith('brain.l.') else 'r')
+    depth = np.clip(-grid.sample(env[key], V), 0, 30)
+    t = touch[off:off + n]
+    border = np.where(t >= 0)[0]
+    if len(border):
+        kd_b = kd_from_points(V[border])
+        nb = np.empty(n)
+        nd = np.empty(n)
+        for i, p in enumerate(V):
+            _, j, dist = kd_b.find(p)
+            nb[i] = t[border[j]]
+            nd[i] = dist
+    else:
+        nb = np.full(n, -1.0)
+        nd = np.full(n, 99.0)
+    set_point_attribute(objects[m], '_CTX', np.stack([depth, nb, nd], axis=1))
+    off += n
+log('cortex attributes: max sulcal depth', round(float(max(np.clip(-grid.sample(env['l'], cV[m]), 0, 30).max() for m in cortex_ids if m.startswith('brain.l.'))), 1), 'mm')
+del env
+
+# ---------------------------------------------------------------------------
 # Paths: CSF circulation, visual and motor pathways
 # ---------------------------------------------------------------------------
 
@@ -833,6 +933,8 @@ meta = {
         'sagittal': {'point': to_gltf(np.array([x_mid + 2.0, thal_c[1], thal_c[2]])), 'normal': [1, 0, 0]},
     },
     'csf': {k: to_gltf(v) for k, v in csf.items()},
+    'cortexIds': cortex_ids,
+    'eyes': {s: to_gltf(c) for s, c in eye_centres.items()},
     'granulations': to_gltf(granulations),
     'chiasm': to_gltf(C('brain.optic-chiasm')),
     'visual': {s: {

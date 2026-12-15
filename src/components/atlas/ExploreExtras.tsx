@@ -78,8 +78,8 @@ export function CortexPicker() {
           ))}
           {cortex === 'territory' ? (
             <li className='col-span-2 flex items-center gap-1.5'>
-              <span className='h-2.5 w-2.5 shrink-0 rounded-[2px]' style={{ background: `repeating-linear-gradient(45deg, ${config.maps.territory.aca} 0 2px, ${config.maps.territory.mca} 2px 4px)` }} aria-hidden />
-              Watershed (border zone) or shared supply: stripes of both colours
+              <span className='h-2.5 w-2.5 shrink-0 rounded-[2px]' style={{ background: `repeating-linear-gradient(45deg, ${config.maps.territory.aca} 0 1px, ${config.maps.territory.mca} 1px 3px)` }} aria-hidden />
+              Border zone (watershed): fine hatch in the neighbouring territory&rsquo;s colour where two territories meet
             </li>
           ) : null}
           {cortex !== 'none' ? (
