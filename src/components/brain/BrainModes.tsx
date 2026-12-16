@@ -214,7 +214,8 @@ function LesionResult({ lesion, onClear }: { lesion: VisualLesion | MotorLesion;
   );
 }
 
-const quadrantFill = (s: FieldStatus) => (s === 'seen' ? 'var(--lm-panel)' : 'var(--lm-ink)');
+// Fixed colors in both themes so the legend "dark = lost" always holds.
+const quadrantFill = (s: FieldStatus) => (s === 'seen' ? '#eef1f5' : '#11151b');
 
 /** One eye's field as the patient sees it: the left eye's temporal field lies on the left. */
 function EyeDiagram({ field, eye }: { field: EyeField; eye: 'left' | 'right' }) {
@@ -239,7 +240,7 @@ function EyeDiagram({ field, eye }: { field: EyeField; eye: 'left' | 'right' }) 
         {q(-1, 1, leftHalf.inf, 'li')}
         {q(1, -1, rightHalf.sup, 'rs')}
         {q(1, 1, rightHalf.inf, 'ri')}
-        {spared ? <circle cx={c} cy={c} r={7} fill='var(--lm-panel)' stroke='var(--lm-line)' /> : null}
+        {spared ? <circle cx={c} cy={c} r={7} fill={quadrantFill('seen')} stroke='var(--lm-line)' /> : null}
         <line x1={c} y1={c - R} x2={c} y2={c + R} stroke='var(--lm-muted)' strokeWidth={0.75} />
         <line x1={c - R} y1={c} x2={c + R} y2={c} stroke='var(--lm-muted)' strokeWidth={0.75} />
       </svg>
