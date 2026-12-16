@@ -1,3 +1,6 @@
+# Layerwise builds from a prepared workspace without a terminal. Keep installs explicit.
+verifyDepsBeforeRun: warn
+
 minimumReleaseAge: 1440
 
 minimumReleaseAgeExclude:
