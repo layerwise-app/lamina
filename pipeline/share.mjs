@@ -16,6 +16,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import sharp from 'sharp';
+import { BRAIN_EYES, config } from '../src/config/lamina.config.ts';
 import { findBlender } from './build.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -25,8 +26,8 @@ const outDir = join(root, 'public', 'og');
 
 /** Renders: organ, layers, camera direction (glTF axes) and the frame shape. */
 const RENDERS = [
-  { id: 'heart', organ: 'heart', layers: ['great-vessels', 'epicardium', 'coronary', 'myocardium'], hide: ['heart.epicardium'], dir: [-0.25, 0.12, 1], w: 900, h: 900 },
-  { id: 'brain', organ: 'brain', layers: ['cortex', 'arteries', 'nerves', 'deep'], hide: [], dir: [1, 0.12, 0.05], w: 1000, h: 900 }
+  { id: 'heart', organ: 'heart', layers: ['great-vessels', 'epicardium', 'coronary', 'myocardium'], hide: ['heart.epicardium'], dir: config.views.heart[0].direction, w: 900, h: 900 },
+  { id: 'brain', organ: 'brain', layers: ['cortex', 'arteries', 'nerves', 'deep'], hide: BRAIN_EYES, dir: config.views.brain[0].direction, w: 1000, h: 900 }
 ];
 
 /** Images: which render(s), and the words that go with them. */
@@ -79,7 +80,6 @@ ${imgs}
 }
 
 export async function renderShareImages() {
-  const { config } = await import('../src/config/lamina.config.ts');
   mkdirSync(join(workDir, 'share'), { recursive: true });
   mkdirSync(outDir, { recursive: true });
   const pngs = {};

@@ -24,6 +24,7 @@ from lib import *  # noqa: E402,F401,F403
 from heart_parts import (Ring, chordae_set, circ_mean, flat_tube, perp, plane_basis, purkinje_tree,  # noqa: E402
                          semilunar_valve as build_semilunar, tree_tubes, unit, worley3, wrap_after)
 from heart_parts import av_valve as build_av  # noqa: E402
+from vessels import build_tree as build_vessel_tree, split_tree, tree_normals  # noqa: E402
 
 SRC, MANIFEST, STRUCTURES, OUT = script_args()[:4]
 BP3D = os.path.join(SRC, 'bp3d')
@@ -98,22 +99,56 @@ def components(V, T):
 
 
 
+def clip_plane(V, T, n, d0):
+    """Keep the part of a mesh where V @ n >= d0, splitting the triangles that
+    cross the plane so the cut is a clean planar loop (the source vessels are
+    low-poly, and dropping whole crossing triangles frayed their ends)."""
+    s = V @ np.asarray(n, dtype=np.float64) - d0
+    inside = s >= 0
+    cnt = inside[T].sum(axis=1)
+    out_T = [T[cnt == 3]]
+    extra, cache, tris = [], {}, []
+
+    def cut(a, b):
+        key = (min(a, b), max(a, b))
+        if key not in cache:
+            t = s[a] / (s[a] - s[b])
+            extra.append(V[a] + t * (V[b] - V[a]))
+            cache[key] = len(V) + len(extra) - 1
+        return cache[key]
+
+    for tri in T[(cnt == 1) | (cnt == 2)]:
+        poly = []
+        for k in range(3):
+            a, b = int(tri[k]), int(tri[(k + 1) % 3])
+            if inside[a]:
+                poly.append(a)
+            if inside[a] != inside[b]:
+                poly.append(cut(a, b))
+        tris += [[poly[0], poly[k], poly[k + 1]] for k in range(1, len(poly) - 1)]
+    if extra:
+        V = np.vstack([V, np.array(extra)])
+        out_T.append(np.array(tris, dtype=np.int32))
+    return V, np.concatenate(out_T).astype(np.int32)
+
+
 def trim(V, T, z_min=None, z_max=None):
-    keep = np.ones(len(T), dtype=bool)
     if z_min is not None:
-        keep &= (V[T].min(axis=1)[:, 2] >= z_min)
+        V, T = clip_plane(V, T, [0, 0, 1.0], z_min)
     if z_max is not None:
-        keep &= (V[T].max(axis=1)[:, 2] <= z_max)
-    V2, T2 = compact(V, T[keep])
+        V, T = clip_plane(V, T, [0, 0, -1.0], -z_max)
+    V2, T2 = compact(V, T)
     roots = components(V2, T2)
     face_root = roots[T2[:, 0]]
     ids = np.unique(face_root)
-    # keep the piece that stays attached to the heart: lowest piece when the
-    # top was trimmed, highest piece when the bottom was trimmed
-    def score(r):
+    # keep the piece that stays attached to the heart: the largest of the pieces
+    # reaching lowest when the top was trimmed, or highest when the bottom was
+    # (small flat end caps reach as far as the vessel itself)
+    def reach(r):
         P = V2[np.unique(T2[face_root == r])]
         return -P[:, 2].min() if z_max is not None else P[:, 2].max()
-    best = max(ids, key=score)
+    top = max(reach(r) for r in ids)
+    best = max((r for r in ids if reach(r) >= top - 3.0), key=lambda r: int(np.count_nonzero(face_root == r)))
     V2, T2 = compact(V2, T2[face_root == best])
     return cap_holes(V2, T2)
 
@@ -452,8 +487,11 @@ def orifice(v):
     return grid.cylinder(v['center'], v['axis'], v['radius'] * 0.98, -1.5, 3.0)
 
 
+# the rebuilt atrioventricular leaflets, closed: muscle and lining keep clear of them, so the wall
+# never pokes through a leaflet near its annulus (seen from above as a sawtooth edge)
+D_lf = grid.sdf(*join_arrays([lf.mesh()[:2] for lf in leaflets.values()]))
 M = subtract(U, D['lv'] - ENDO, D['rv'] - ENDO, D['la'] - 0.5, D['ra'] - 0.5, D['law'], D['raw'], D['ao'] + 0.3, D['pt'] + 0.3,
-             valve_cuts, F_skel - 0.3, D['cor'] - 0.2, D['pap'] - 0.2)
+             valve_cuts, F_skel - 0.3, D['cor'] - 0.2, D['pap'] - 0.2, D_lf - 0.5)
 sep_region = intersect(D['lv'] - 13.0, D['rv'] - 13.0)
 F_sep = intersect(M, sep_region)
 F_lvw = subtract(intersect(M, D['lv'] - 12.5), sep_region)
@@ -471,14 +509,15 @@ F_endo = union(
     lining(D['la'], D['law'] - 2.0),
     lining(D['ra'], D['raw'] - 2.0),
 )
-F_endo = subtract(F_endo, intersect(valve_cuts, union(D['lv'], D['rv']) - 6.0), orifice(valves['mitral']), orifice(valves['tricuspid']), D['leaf'], F_skel)
+F_endo = subtract(F_endo, intersect(valve_cuts, union(D['lv'], D['rv']) - 6.0), orifice(valves['mitral']), orifice(valves['tricuspid']), D['leaf'], F_skel, D_lf - 0.4)
 
 # Atrial walls re-meshed so they do not overlap the endocardium.
 ATRIAL = 2.4
 orifices_la = union(D['pv'] + 0.2, orifice(valves['mitral']))
 orifices_ra = union(D['cav_v'] + 0.2, orifice(valves['tricuspid']), D['cor'] + 0.2)
-F_law = subtract(blur(union(D['law'], D['la'] - ATRIAL), 1, passes=1), D['la'] - ENDO, F_skel, orifices_la, U_outer + 0.6, D['ao'] + 0.3, D['pt'] + 0.3)
-F_raw = subtract(blur(union(D['raw'], D['ra'] - ATRIAL), 1, passes=1), D['ra'] - ENDO, F_skel, orifices_ra, U_outer + 0.6, D['ao'] + 0.3, D['pt'] + 0.3)
+F_law = subtract(blur(union(D['law'], D['la'] - ATRIAL), 1, passes=1), D['la'] - ENDO, F_skel, orifices_la, U_outer + 0.6, D['ao'] + 0.3, D['pt'] + 0.3, D_lf - 0.5)
+F_raw = subtract(blur(union(D['raw'], D['ra'] - ATRIAL), 1, passes=1), D['ra'] - ENDO, F_skel, orifices_ra, U_outer + 0.6, D['ao'] + 0.3, D['pt'] + 0.3, D_lf - 0.5)
+del D_lf
 
 # ---------------------------------------------------------------------------
 # Epicardial fat and epicardium
@@ -490,55 +529,95 @@ H = union(H, D['lv'] - LV_WALL + 0.5, D['rv'] - RV_WALL + 0.5)  # outer envelope
 # cavity and wall meshes) so no fat is grown inside an atrium
 A_solid = closing(grid, union(F_law, F_raw, D['la'], D['ra']), 5.0)
 H = union(H, A_solid)
-del A_solid
-main_groove_ids = ['heart.coronary.left-main', 'heart.coronary.rca', 'heart.coronary.circumflex', 'heart.coronary.lad',
-                   'heart.coronary.posterior-interventricular', 'heart.vein.great-cardiac', 'heart.vein.middle-cardiac', 'heart.coronary-sinus']
-branch_ids = ['heart.coronary.diagonal', 'heart.coronary.right-marginal', 'heart.coronary.conus', 'heart.vein.right-marginal']
-D_main = np.maximum(grid.sdf(*join_arrays([S(m) for m in main_groove_ids])), 0)
-D_branch = np.maximum(grid.sdf(*join_arrays([S(m) for m in branch_ids if m in src])), 0)
-# fat thins from the base (atrioventricular groove) towards the apex
 ax_x, ax_y, ax_z = grid.point_coords()
 L_ax = float((valves['mitral']['center'] - lv_apex_cav) @ lv_axis)
 axial = ((ax_x[:, None, None] - lv_apex_cav[0]) * lv_axis[0] + (ax_y[None, :, None] - lv_apex_cav[1]) * lv_axis[1]
          + (ax_z[None, None, :] - lv_apex_cav[2]) * lv_axis[2]) / L_ax
-taper = np.clip(axial, 0, 1).astype(np.float32)
+taper = np.clip(axial, 0, 1).astype(np.float32)  # 0 at the apex, 1 at the base
 del axial
+# 0 over the apical fifth, rising to 1 by the middle of the ventricles
+fade = np.clip((taper - 0.22) / 0.45, 0, 1).astype(np.float32)
 
 
 def smax(a, b, k):
     return -smooth_union(-a, -b, k)
 
 
-# Fat lies in bands along the groove vessels (atrioventricular and interventricular), widest and
-# thickest at the base and thinning towards the apex, with narrower strips along their branches.
-# Each band is a slab over the epicardial surface that ends in a rounded edge, so the fat reads as
-# padded tissue with a defined border rather than a film fading into the wall.
-W_main = 3.5 + 5.0 * taper ** 1.5
-T_main = 1.6 + 2.4 * taper
-W_br = 2.0 + 1.6 * taper
-T_br = 1.5 + 1.0 * taper
-# measured from a smoothed wall, so small bumps in the muscle do not break the slab into crumbs
+# Epicardial fat lies in the grooves under the visceral pericardium: it fills the coronary
+# sulcus, where the atria and the roots of the great arteries meet the ventricles, and the
+# interventricular grooves where the two ventricles meet, narrowing towards the apex and gone
+# over its last fifth; a narrow strip follows the acute margin. The free walls stay bare.
+# Each groove is a region around the crease between two envelopes (within ``w`` mm of both).
+J_av = np.maximum(union(A_solid, D['ao'] - 0.5, D['pt'] - 0.5), U_outer)
+del A_solid
+J_iv = np.maximum(D['lv'] - LV_WALL, D['rv'] - RV_WALL)
+R_av = J_av - 6.5
+R_iv = J_iv - (7.0 * fade - 1.0)
+del J_av, J_iv
+# measured from a smoothed wall, so small bumps in the muscle do not break the fat into crumbs
 Hs = blur(H, 2, passes=2)
-band_main = smax(D_main - W_main, Hs - T_main, 1.6)
-band_br = smax(D_branch - W_br, Hs - T_br, 1.0)
-del Hs
-del D_branch, W_br, T_br
-F_fat = smooth_union(band_main, band_br, 1.2)
-del band_main, band_br
-# the grooves fill level with the walls on either side, but only near their vessels
-groove = np.maximum(closing(grid, H, 6.0), D_main - (W_main + 1.5))
-F_fat = np.minimum(F_fat, groove)
-del groove, D_main, W_main, T_main, taper
+# the grooves fill level with the walls on either side, then a soft pad stands a little proud
+fill = np.maximum(closing(grid, H, 6.0), -(H + 0.4))
+F_av = smax(np.minimum(fill, Hs - 2.2), R_av, 1.5)
+F_iv = smax(np.minimum(fill, Hs - (0.3 + 1.5 * fade)), R_iv, 1.5)
+# the coronary vessels in the grooves run in the fat; their branches over the free walls do not
+av_ids = ['heart.coronary.left-main', 'heart.coronary.rca', 'heart.coronary.circumflex', 'heart.coronary-sinus']
+iv_ids = ['heart.coronary.posterior-interventricular', 'heart.vein.great-cardiac', 'heart.vein.middle-cardiac']
+D_av = np.maximum(grid.sdf(*join_arrays([S(m) for m in av_ids])), 0)
+band = smax(D_av - (2.6 + 2.4 * taper), Hs - (1.2 + 1.4 * taper), 1.2)
+F_cor = smax(band, np.minimum(R_av, R_iv) - 2.5, 1.5)
+# Posterior groove, thinning towards the apex.
+D_iv = np.maximum(grid.sdf(*join_arrays([S(m) for m in iv_ids])), 0)
+F_ivs = smax(D_iv - (1.5 + 3.0 * fade), np.minimum(fill, Hs - (1.0 + 1.8 * fade)), 1.0)
+F_ivs = smax(F_ivs, 1.0 - 6.0 * fade, 1.0)
+# The LAD descends almost perpendicular to this model's LV axis. Taper
+# along its own descent instead. Follow the widest lumen at each height
+# so small diagonal branches do not grow loops over the free walls.
+D_lad = grid.sdf(*S('heart.coronary.lad'))
+depth = D_lad.min(axis=(0, 1))
+levels = np.flatnonzero(depth < -0.45)
+ix, iy = np.unravel_index(D_lad.reshape(-1, len(ax_z)).argmin(axis=0)[levels], grid.shape[:2])
+spine = smooth_polyline(np.stack([ax_x[ix], ax_y[iy], ax_z[levels]], axis=1), 12)
+z0, z1 = spine[0, 2], spine[-1, 2]
+lad_fade = np.clip(((ax_z - z0) / (z1 - z0) - 0.24) / 0.50, 0, 1).astype(np.float32)
+sx, sy = [np.interp(ax_z, spine[:, 2], a) for a in spine[:, :2].T]
+radial = np.hypot(ax_x[:, None, None] - sx, ax_y[None, :, None] - sy).astype(np.float32)
+radial = np.hypot(radial, np.maximum(ax_z - z1, 0).astype(np.float32))
+pad = smax(radial - (3.6 + 3.6 * lad_fade), Hs - (1.2 + 1.6 * lad_fade), 1.6)
+F_ivs = np.minimum(F_ivs, smax(pad, 1.0 - 6.0 * lad_fade, 1.0))
+D_iv = np.minimum(D_iv, np.maximum(D_lad, 0))
+del D_lad, radial, pad
+del band, R_av, R_iv, fill
+# the acute margin: a narrow, thin strip along the right marginal vessels, gone towards the apex
+D_rm = np.maximum(grid.sdf(*join_arrays([S(m) for m in ('heart.coronary.right-marginal', 'heart.vein.right-marginal') if m in src])), 0)
+F_rm = smax(D_rm - (1.6 + 1.4 * fade), Hs - (0.5 + 0.9 * fade), 1.0)
+F_rm = smax(F_rm, 1.5 - 9.0 * fade, 1.0)
+del D_rm, taper, fade
+F_fat = union(F_av, F_iv, F_cor, F_ivs, F_rm)
+del F_av, F_iv, F_cor, F_ivs, F_rm
 # outside the heart wall (overlapping it slightly so no seam opens at the border)
-F_fat = smax(F_fat, -(H + 0.4), 0.8)
-F_fat = blur(F_fat, 1, passes=2)
+F_fat = smax(F_fat, -(H + 0.8), 0.8)
+# the groove vessels lie in the fat with their crowns showing: over each one the fat falls
+# away in a shallow trough (cut along the outward normal, widening with height above the vessel)
+D_gv = np.minimum(D_av, D_iv)
+del D_av, D_iv
+near = np.where(F_fat < 2.0)
+Pn = np.stack([ax_x[near[0]], ax_y[near[1]], ax_z[near[2]]], axis=1)
+nrm = grid.gradient(Hs, Pn)
+trough = np.full(len(Pn), 1e3, np.float32)
+for h in np.arange(0.0, 8.01, 0.5):
+    trough = np.minimum(trough, grid.sample(D_gv, Pn - nrm * h) - (0.12 + 0.16 * h))
+F_fat[near] = smax(F_fat[near], -trough, 0.8).astype(np.float32)
+del near, Pn, nrm, trough, D_gv, Hs
+F_fat = blur(F_fat, 1, passes=3)
 F_fat = subtract(F_fat, D['cor'] + 0.1, D['ao'], D['pt'], D['cav_v'], D['pv'], D['la'], D['ra'])
-# lobules: shallow creases between 4 mm lobules
+# soft lobulation: shallow, rounded creases between 7 mm lobules, under the smooth serous film
 near = np.where(np.abs(F_fat) < 2.4)
 Pn = np.stack([ax_x[near[0]], ax_y[near[1]], ax_z[near[2]]], axis=1)
-f1, f2 = worley3(Pn, 4.2, seed=11)
-crease = 1.0 - np.clip((f2 - f1) / 1.1, 0, 1)
-F_fat[near] += (0.42 * crease ** 1.5 + 0.1 * (f1 / 4.2)).astype(np.float32)
+f1, f2 = worley3(Pn, 7.0, seed=11)
+crease = np.clip((f2 - f1) / 2.4, 0, 1)
+crease = 1.0 - crease * crease * (3.0 - 2.0 * crease)
+F_fat[near] += (0.12 * crease + 0.025 * (f1 / 7.0)).astype(np.float32)
 del near, Pn, f1, f2, crease
 E = blur(union(H, F_fat, D['cor'] - 0.15), 3, passes=2)
 EPI = 1.0
@@ -601,8 +680,10 @@ field_mesh('heart.fibrous-skeleton', F_skel, 14000)
 del F_fat, F_epi, F_ser, F_fib
 
 # ---------------------------------------------------------------------------
-# Arterial roots: hollow walls with the three sinuses of Valsalva, open at the
-# valve, and the coronary ostia in the aortic sinuses
+# Great vessels: hollow walls welded into trees (vessels.py). The arterial roots
+# carry the three sinuses of Valsalva and open at the valve, the aortic sinuses
+# the coronary ostia; veins open into their atrium; every free end is cut square
+# with a rounded lip that shows the wall
 # ---------------------------------------------------------------------------
 
 def coronary_ostium(mid, v):
@@ -615,32 +696,74 @@ def coronary_ostium(mid, v):
     return p
 
 
-def arterial_root(mid, v, wall, ostia=()):
+def sinuses(v):
     c, n, R = v['center'], v['axis'], v['radius']
     e1, e2 = plane_basis(n)
-    root = grid.sdf(*S(mid))
-    for th in v['cuspAngles'].values():
-        r = math.cos(th) * e1 + math.sin(th) * e2
-        root = smooth_union(root, grid.sphere(c + r * R * 0.42 + n * (v['z0'] + 0.48 * v['hc']), R * 0.74), 2.5)
-    shell = np.maximum(root, -(root + wall))
-    shell = subtract(shell, grid.mask_halfspace(c + n * (v['z0'] - 0.2), n))
-    found = {}
-    for key, cid, rad in ostia:
-        p = coronary_ostium(cid, v)
-        rel = p - c
-        h = float(np.clip(rel @ n, v['z0'] + 0.35 * v['hc'], v['z0'] + 0.8 * v['hc']))
-        d = unit(perp(rel, n))
-        o = c + n * h + d * (R * 1.05)
-        shell = subtract(shell, grid.capsule(o - d * 6.0, o + d * 6.0, rad))
-        found[key] = o
-        log('ostium', key, 'offset from artery', round(float(np.linalg.norm(p - o)), 1), 'mm')
-    field_mesh(mid, shell, 20000, smooth=1)
-    return found
+    centres = [c + (math.cos(th) * e1 + math.sin(th) * e2) * R * 0.42 + n * (v['z0'] + 0.48 * v['hc']) for th in v['cuspAngles'].values()]
+    return lambda g: [g.sphere(p, R * 0.74) for p in centres]
 
 
-ostia = arterial_root('heart.aorta.ascending', ao_v, 1.7, [('left', 'heart.coronary.left-main', 2.1), ('right', 'heart.coronary.rca', 1.8)])
+def root_cut(v):
+    # the vessel below the valve plane, within reach of the root
+    return (v['center'], v['axis'], v['radius'] * 1.6, v['z0'] - 0.2)
+
+
+ostia, ostium_holes = {}, []
+for key, cid, rad in (('left', 'heart.coronary.left-main', 2.1), ('right', 'heart.coronary.rca', 1.8)):
+    c, n, R = ao_v['center'], ao_v['axis'], ao_v['radius']
+    p = coronary_ostium(cid, ao_v)
+    rel = p - c
+    h = float(np.clip(rel @ n, ao_v['z0'] + 0.35 * ao_v['hc'], ao_v['z0'] + 0.8 * ao_v['hc']))
+    d = unit(perp(rel, n))
+    o = c + n * h + d * (R * 1.05)
+    ostium_holes.append(lambda g, o=o, d=d, rad=rad: g.capsule(o - d * 6.0, o + d * 6.0, rad))
+    ostia[key] = o
+    log('ostium', key, 'offset from artery', round(float(np.linalg.norm(p - o)), 1), 'mm')
 landmarks.update({f'ostium.{k}': p for k, p in ostia.items()})
-# each artery now leaves its sinus through the ostium: a short trunk from the wall to the artery
+
+AO, PA = 'heart.aorta.', 'heart.pulmonary-artery.'
+aortic_tree = ['heart.aorta.ascending', 'heart.aorta.arch', 'heart.aorta.descending', 'heart.brachiocephalic-trunk', 'heart.left-common-carotid', 'heart.left-subclavian']
+pulmonary_tree = ['heart.pulmonary-trunk', PA + 'right', PA + 'left']
+vessel_trees = []
+res, _ = build_vessel_tree({m: S(m) for m in aortic_tree}, 1.7, root_cuts=[root_cut(ao_v)], extra={AO + 'ascending': sinuses(ao_v)},
+                           holes=ostium_holes, joins=[(AO + 'ascending', AO + 'arch'), (AO + 'arch', AO + 'descending')]
+                           + [(AO + 'arch', m) for m in aortic_tree[3:]], label='aorta')
+vessel_trees.append(res)
+res, _ = build_vessel_tree({m: S(m) for m in pulmonary_tree}, 1.2, root_cuts=[root_cut(pv_v)], extra={'heart.pulmonary-trunk': sinuses(pv_v)},
+                           joins=[(pulmonary_tree[0], m) for m in pulmonary_tree[1:]], label='pulmonary trunk')
+vessel_trees.append(res)
+for mid in ('heart.svc', 'heart.ivc'):
+    res, _ = build_vessel_tree({mid: S(mid)}, 1.1, open_into=S('heart.ra.cavity'), label=mid)
+    vessel_trees.append(res)
+for k in ('right-superior', 'right-inferior', 'left-superior', 'left-inferior'):
+    mid = f'heart.pulmonary-vein.{k}'
+    res, _ = build_vessel_tree({mid: S(mid)}, 0.95, voxel=0.45, open_into=S('heart.la.cavity'), ends_min_len=6.0, label=mid)
+    vessel_trees.append(res)
+
+# each tree is decimated whole, then cut into its named segments, so the segments share their cut
+vessel_faces = {AO + 'ascending': 20000, AO + 'arch': 18000, AO + 'descending': 12000, 'heart.brachiocephalic-trunk': 6000,
+                'heart.left-common-carotid': 3000, 'heart.left-subclavian': 3000, 'heart.pulmonary-trunk': 16000,
+                PA + 'right': 12000, PA + 'left': 12000, 'heart.svc': 8000, 'heart.ivc': 6000}
+for tree in vessel_trees:
+    tmp = make_object('vessel-tree', tree['V'], tree['T'], coll)
+    decimate(tmp, sum(vessel_faces.get(m, 5000) for m in tree['parts']))
+    Vt, Tt = mesh_arrays(tmp)
+    delete_object(tmp)
+    Gf, vgrid = tree['G'], tree['grid']
+    for mid, (V, T, cap) in split_tree(Vt, Tt, tree['parts'], vgrid).items():
+        o = add_mesh(mid, V, T)
+
+        def normals(P, Q, T=T, cap=cap, Gf=Gf, vgrid=vgrid):
+            if len(Q) != len(T) or not (Q == T).all():
+                # Blender dropped or reordered faces: find each ring face by its corners
+                rings = {tuple(sorted(t)) for t in T[cap].tolist()}
+                cap = np.array([tuple(sorted(q)) in rings for q in Q.tolist()], bool)
+            return tree_normals(P, Q, cap, Gf, vgrid)
+
+        set_corner_normals(o, normals)
+del vessel_trees, res
+
+# each coronary artery leaves its sinus through the ostium: a short trunk from the wall to the artery
 for key, cid, rad in (('left', 'heart.coronary.left-main', 2.0), ('right', 'heart.coronary.rca', 1.7)):
     Vc, Tc = src[cid]
     p = coronary_ostium(cid, ao_v)
@@ -649,7 +772,6 @@ for key, cid, rad in (('left', 'heart.coronary.left-main', 2.0), ('right', 'hear
     d = unit(perp(o - ao_v['center'], ao_v['axis']))
     P = resample_polyline(catmull_rom([o + d * 0.4, o + d * 3.0, q], 8), 0.8)
     src[cid] = join_arrays([(Vc, Tc), tube(smooth_polyline(P, 2), rad, sides=16)])
-arterial_root('heart.pulmonary-trunk', pv_v, 1.2)
 
 # Valve leaflets and cusps, closed (base) and open (shape key)
 for mid, lf in list(leaflets.items()) + list(cusps.items()):
@@ -836,10 +958,12 @@ def attachments(edge_u, struts):
     out = []
     for mid, us in edge_u.items():
         lf = leaflets[mid]
-        out += [(lf.underside(u, 0.96, 'closed', 0.15), lf.underside(u, 0.96, 'open', 0.15), 'edge') for u in us]
+        out += [(lf.underside(u, 0.93, 'closed', 0.15), lf.underside(u, 0.93, 'open', 0.15), 'edge',
+                 lf.down(u, 0.93, 'closed'), lf.down(u, 0.93, 'open')) for u in us]
     for mid, uvs in struts.items():
         lf = leaflets[mid]
-        out += [(lf.underside(u, v, 'closed', 0.15), lf.underside(u, v, 'open', 0.15), 'strut') for u, v in uvs]
+        out += [(lf.underside(u, v, 'closed', 0.15), lf.underside(u, v, 'open', 0.15), 'strut',
+                 lf.down(u, v, 'closed'), lf.down(u, v, 'open')) for u, v in uvs]
     return out
 
 
@@ -1001,12 +1125,19 @@ if (C['rv'] - base_c) @ nplax < 0:
     nplax = -nplax  # remove the side with the RV body so the LV long axis shows
 sax_n = -lv_axis  # cut away the apical part; camera looks from the apex towards the base
 
+# At mid-ventricle the LV cavity curves away from the mitral-to-apex
+# line. Cut perpendicular to the cavity's own long axis, through the
+# bellies of both muscles, just apical to the branching tips.
+_, lv_axes, _ = principal_axes(S('heart.lv.cavity')[0])
+pap_n = lv_axes[0] if lv_axes[0] @ sax_n > 0 else -lv_axes[0]
+
+
 planes = {
     'four-chamber': {'point': (base_c + valves['tricuspid']['center'] + apex_epi) / 3, 'normal': n4},
     'two-chamber': {'point': (base_c + apex_epi) / 2, 'normal': n2},
     'plax': {'point': (base_c + valves['aortic']['center'] + apex_epi) / 3, 'normal': nplax},
     'sax-mitral': {'point': base_c - lv_axis * (0.14 * L_lv), 'normal': sax_n},
-    'sax-papillary': {'point': base_c - lv_axis * (0.50 * L_lv), 'normal': sax_n},
+    'sax-papillary': {'point': base_c - lv_axis * (0.59 * L_lv), 'normal': pap_n},
     'sax-apical': {'point': base_c - lv_axis * (0.78 * L_lv), 'normal': sax_n},
 }
 

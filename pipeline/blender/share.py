@@ -38,7 +38,7 @@ def color_of(tissue):
 # soft, slightly translucent tissue; wet vessels; no cartoon gloss
 LOOK = {
     'myocardium': (0.5, 0.25), 'atrial-wall': (0.5, 0.25), 'papillary': (0.5, 0.25),
-    'fat': (0.45, 0.35), 'artery': (0.35, 0.1), 'vein': (0.35, 0.1),
+    'fat': (0.34, 0.45), 'artery': (0.35, 0.1), 'vein': (0.35, 0.1),
     'pulmonary-artery': (0.35, 0.1), 'pulmonary-vein': (0.35, 0.1),
     'cortex': (0.6, 0.3), 'cerebellar-cortex': (0.6, 0.3), 'white-matter': (0.55, 0.25),
     'nerve': (0.5, 0.2), 'retina': (0.45, 0.2), 'valve': (0.3, 0.3), 'sinus': (0.35, 0.1),
@@ -59,7 +59,10 @@ def material(tissue):
     bsdf.inputs['Subsurface Weight'].default_value = sss
     bsdf.inputs['Subsurface Radius'].default_value = (1.0, 0.35, 0.25)
     bsdf.inputs['Subsurface Scale'].default_value = 0.002
-    if tissue.endswith('artery') or tissue.endswith('vein') or tissue == 'sinus':
+    if tissue == 'fat':
+        bsdf.inputs['Coat Weight'].default_value = 1.0
+        bsdf.inputs['Coat Roughness'].default_value = 0.06
+    elif tissue.endswith('artery') or tissue.endswith('vein') or tissue == 'sinus':
         bsdf.inputs['Coat Weight'].default_value = 0.25
         bsdf.inputs['Coat Roughness'].default_value = 0.3
     materials[tissue] = m

@@ -649,6 +649,30 @@ def set_point_attribute(obj, name, values):
         fail(f'unsupported attribute shape {values.shape}')
 
 
+def set_corner_normals(obj, normals_fn):
+    """Custom shading normals per face corner. ``normals_fn(V, T)`` gets the
+    triangulated mesh and returns one normal per corner of ``T`` (len(T) * 3)."""
+    me = obj.data
+    V = obj_vertices(obj)
+    nl, npoly = len(me.loops), len(me.polygons)
+    loop_v = np.empty(nl, np.int32)
+    me.loops.foreach_get('vertex_index', loop_v)
+    start = np.empty(npoly, np.int32)
+    total = np.empty(npoly, np.int32)
+    me.polygons.foreach_get('loop_start', start)
+    me.polygons.foreach_get('loop_total', total)
+    if not (total == 3).all():
+        fail(f'{obj.name}: custom normals need a triangle mesh')
+    loops = start[:, None] + np.arange(3)[None, :]
+    T = loop_v[loops]
+    N = np.asarray(normals_fn(V, T), dtype=np.float64).reshape(-1, 3)
+    out = np.zeros((nl, 3))
+    out[loops.ravel()] = N
+    out /= np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-9)
+    me.normals_split_custom_set(out.tolist())
+    me.update()
+
+
 def add_shape_key(obj, name, V_new):
     if obj.data.shape_keys is None:
         obj.shape_key_add(name='Basis', from_mix=False)

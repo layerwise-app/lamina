@@ -151,6 +151,11 @@ class Leaflet:
         t = sample_sheet(self.thick[..., None], u, v)[0]
         return sample_sheet(S, u, v) - unit(sample_sheet(N, u, v)) * (t / 2 - depth)
 
+    def down(self, u, v, state='closed'):
+        """Unit normal leaving the ventricular face."""
+        N = self.Nc if state == 'closed' else self.No
+        return -unit(sample_sheet(N, u, v))
+
 
 # ---------------------------------------------------------------------------
 # Atrioventricular valves
@@ -277,8 +282,11 @@ def chordae_set(tips, attachments, n, seed=3):
     """Branching chordae from papillary tips to leaflet attachments.
 
     ``tips``: [point] papillary muscle tips.
-    ``attachments``: [(closed_point, open_point, kind)], kind 'edge' (free
-    edge, paired into a trunk that splits in two) or 'strut' (single cord).
+    ``attachments``: [(closed_point, open_point, kind, closed_down, open_down)],
+    kind 'edge' (free edge, paired into a trunk that splits in two) or 'strut'
+    (single cord); ``*_down`` leave the leaflet's ventricular face, and each
+    cord's last millimetre or two runs in along it, so no cord crosses its
+    leaflet before it inserts.
     Returns (V_closed, T, V_open) and the number of cords.
     """
     rng = np.random.default_rng(seed)
@@ -300,6 +308,7 @@ def chordae_set(tips, attachments, n, seed=3):
             strut = tr[0][2] == 'strut'
             for state, parts in (('closed', parts_c), ('open', parts_o)):
                 pts = [np.asarray(a[0] if state == 'closed' else a[1], dtype=np.float64) for a in tr]
+                downs = [np.asarray(a[3] if state == 'closed' else a[4], dtype=np.float64) for a in tr]
                 pts_c = [np.asarray(a[0], dtype=np.float64) for a in tr]
                 aim = np.mean(pts, axis=0)
                 aim_c = np.mean(pts_c, axis=0)
@@ -309,16 +318,20 @@ def chordae_set(tips, attachments, n, seed=3):
                 Lc, Lo = np.linalg.norm(Bc - start), np.linalg.norm(B - start)
                 side = unit(np.cross(B - start, n), e1)
                 slack = 0.5 * math.sqrt(max(Lc * Lc - Lo * Lo, 0.0))
-                trunk = _bowed(start, B, 14, slack, side)
+                if strut:
+                    # a single cord: bowed, then straight up into the leaflet
+                    trunk = resample_count(catmull_rom([start, (start + B) / 2 + side * slack, B + downs[0] * 1.8, B], 6), 14)
+                else:
+                    trunk = _bowed(start, B, 14, slack, side)
                 r0 = 0.55 if strut else 0.42
                 parts.append(tube(trunk, np.linspace(r0, r0 * 0.75, len(trunk)), sides=8))
                 if len(tr) == 2:
                     d = unit(B - start)
-                    for p, pc in zip(pts, pts_c):
+                    for p, pc, dn in zip(pts, pts_c, downs):
                         lc = np.linalg.norm(pc - Bc)
                         lo = np.linalg.norm(p - B)
                         sl = 0.5 * math.sqrt(max(lc * lc - lo * lo, 0.0))
-                        P = catmull_rom([B - d * 0.8, B + d * 0.6, (B + p) / 2 + side * sl, p], 4)
+                        P = catmull_rom([B - d * 0.8, B + d * 0.6, (B + p) / 2 + side * sl, p + dn * 1.4, p], 4)
                         P = resample_count(P, 10)
                         parts.append(tube(P, np.linspace(0.3, 0.18, len(P)), sides=8))
             cords += 1 + (len(tr) if len(tr) == 2 else 0)

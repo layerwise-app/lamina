@@ -29,6 +29,8 @@ export interface Pickable {
   id: string;
   mesh: THREE.Mesh;
   bvh: MeshBVH;
+  /** Vertices of fragments excluded by the current cut. */
+  culled?: Uint8Array;
   /** world-space positions of a few hundred surface points (for label anchors) */
   samples: Float32Array;
   center: THREE.Vector3;
@@ -277,6 +279,120 @@ export class OrganModel {
       return { minU: -r, maxU: r, minW: -r, maxW: r };
     }
     return { minU, maxU, minW, maxW };
+  }
+
+  /** Original triangle order of the meshes whose cut-off fragments are hidden. */
+  private fragOrder = new Map<string, Uint16Array | Uint32Array>();
+  /** Per mesh, one vertex index per position: seams split vertices that are one point of the surface. */
+  private weldMap = new Map<string, Int32Array>();
+
+  private welded(id: string, world: Float32Array) {
+    let w = this.weldMap.get(id);
+    if (w) return w;
+    const n = world.length / 3;
+    w = new Int32Array(n);
+    const seen = new Map<string, number>();
+    for (let i = 0; i < n; i++) {
+      const key = `${world[i * 3].toFixed(6)},${world[i * 3 + 1].toFixed(6)},${world[i * 3 + 2].toFixed(6)}`;
+      const j = seen.get(key);
+      if (j === undefined) {
+        seen.set(key, i);
+        w[i] = i;
+      } else w[i] = j;
+    }
+    this.weldMap.set(id, w);
+    return w;
+  }
+
+  /**
+   * Find connected components on the kept side of a section. Measure their
+   * footprint in the section plane so a vessel pointing into the screen
+   * counts as a dot, even when it extends quite far behind the cut.
+   * Keep the back of each component intact for stencil parity in slab views.
+   */
+  cullFragments(plane: THREE.Vector4 | null, slab: THREE.Vector4 | null, threshold: (id: string) => number) {
+    const normal = plane && new THREE.Vector3(plane.x, plane.y, plane.z);
+    const point = new THREE.Vector3();
+    for (const [id, pick] of this.pickables) {
+      const { mesh, bvh } = pick;
+      const geo = mesh.geometry;
+      const index = geo.index;
+      if (!index) continue;
+      const arr = index.array as Uint16Array | Uint32Array;
+      const order = this.fragOrder.get(id) ?? arr;
+      const minSize = threshold(id);
+      if (!plane || !normal || !minSize || !(mesh.userData.lw as ObjectState).clip) {
+        if (pick.culled) {
+          arr.set(order);
+          index.needsUpdate = true;
+          geo.setDrawRange(0, Infinity);
+          pick.culled = undefined;
+        }
+        continue;
+      }
+      const world = bvh.geometry.getAttribute('position').array as Float32Array;
+      const n = world.length / 3;
+      const kept = new Uint8Array(n);
+      for (let i = 0; i < n; i++) {
+        point.fromArray(world, 3 * i);
+        const depth = point.dot(normal);
+        if (depth + plane.w <= 0) kept[i] = slab && depth < slab.w ? 2 : 1;
+      }
+      const clipped = kept.includes(0) || kept.includes(2);
+      if (!clipped && !pick.culled) continue;
+      const parent = this.welded(id, world).slice();
+      const find = (v: number) => {
+        while (parent[v] !== v) {
+          parent[v] = parent[parent[v]];
+          v = parent[v];
+        }
+        return v;
+      };
+      for (let t = 0; t < order.length; t += 3) {
+        let root = -1;
+        for (let k = 0; k < 3; k++) {
+          const v = order[t + k];
+          if (!kept[v]) continue;
+          if (root < 0) root = find(v);
+          else parent[find(v)] = root;
+        }
+      }
+
+      // Some branches already have disconnected tips in the source mesh.
+      // Include those islands when their parent vessel is cut, but never
+      // suppress an entire uncut structure just because it is small.
+      const bounds = new Map<number, THREE.Box3>();
+      for (let i = 0; i < n; i++) {
+        if (!clipped || kept[i] !== 1) continue;
+        const root = find(i);
+        let box = bounds.get(root);
+        if (!box) bounds.set(root, (box = new THREE.Box3()));
+        box.expandByPoint(point.fromArray(world, i * 3).projectOnPlane(normal));
+      }
+      const small = new Set<number>();
+      for (const [root, box] of bounds) {
+        if (box.getSize(point).length() < minSize) small.add(root);
+      }
+      if (!small.size && !pick.culled) continue;
+      if (!this.fragOrder.has(id)) this.fragOrder.set(id, arr.slice());
+      // The surface and stencil share an index. Picking has a separate BVH
+      // with reordered faces, but the same vertex IDs.
+      const culled = new Uint8Array(n);
+      for (let i = 0; i < n; i++) {
+        if (kept[i] && small.has(find(i))) culled[i] = 1;
+      }
+      pick.culled = small.size ? culled : undefined;
+      let count = 0;
+      for (let t = 0; t < order.length; t += 3) {
+        const a = order[t], b = order[t + 1], c = order[t + 2];
+        if (culled[a] || culled[b] || culled[c]) continue;
+        arr[count++] = a;
+        arr[count++] = b;
+        arr[count++] = c;
+      }
+      index.needsUpdate = true;
+      geo.setDrawRange(0, count === order.length ? Infinity : count);
+    }
   }
 
   /** Bounding sphere of a set of structures. */

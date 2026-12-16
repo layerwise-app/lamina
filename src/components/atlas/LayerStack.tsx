@@ -97,7 +97,7 @@ export function LayerStack() {
         ) : null}
       </div>
       <div className='relative mt-0.5 flex pt-3'>
-        <ol ref={listRef} className='relative flex-1'>
+        <ol ref={listRef} className='relative min-w-0 flex-1'>
           {peelDefs.map((l, i) => {
             const peeled = i < Math.floor(peel);
             const dissolving = i === Math.floor(peel) && peel % 1 > 0;
@@ -105,7 +105,7 @@ export function LayerStack() {
             return (
               <li key={l.id} style={{ height: ROW }} className={cn('flex items-center gap-2 pr-1', peeled && 'opacity-40')}>
                 <span className='h-3 w-3 shrink-0 rounded-[3px] border border-black/10' style={{ background: l.color, opacity: st === 'ghost' ? 0.45 : st === 'off' ? 0.15 : 1 }} aria-hidden />
-                <span className={cn('min-w-0 flex-1 truncate text-[0.8125rem] text-lm-ink', peeled && 'line-through decoration-lm-muted/60', dissolving && 'italic')}>{l.label}</span>
+                <span title={l.label} className={cn('line-clamp-2 min-w-0 flex-1 text-[0.8125rem] leading-[1.1] text-lm-ink', peeled && 'line-through decoration-lm-muted/60', dissolving && 'italic')}>{l.label}</span>
                 <StateButton state={peeled ? 'off' : st} label={l.label} onClick={() => cycle(l.id)} disabled={peeled} />
               </li>
             );

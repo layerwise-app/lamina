@@ -16,9 +16,29 @@ const HEART_OUTLYING = [
 
 const HEART_SAX_OUTLYING = [...HEART_OUTLYING, 'heart.ivc', 'heart.coronary-sinus'];
 /** the eyes sit in the orbits below and in front of the brain; in a brain slice they would float beside it */
-const BRAIN_EYES = ['l', 'r'].flatMap((s) => ['eyeball', 'cornea', 'iris', 'retina'].map((p) => `brain.${s}.${p}`));
-/** below the base the slab would still catch the outflow tract and the edges of the atria as islands */
-const HEART_SAX_LOW = [...HEART_SAX_OUTLYING, 'heart.pulmonary-trunk', 'heart.pulmonary-valve', 'heart.aorta.ascending', 'heart.la.wall', 'heart.ra.wall', 'heart.fibrous-skeleton'];
+export const BRAIN_EYES = ['l', 'r'].flatMap((s) => ['eyeball', 'cornea', 'iris', 'retina'].map((p) => `brain.${s}.${p}`));
+/** the visual system: selecting one of these in Explore brings the eyes back */
+export const BRAIN_VISUAL = /^brain\.(?:[lr]\.)?(?:eyeball|cornea|iris|retina|optic-nerve|optic-chiasm|optic-tract|optic-radiation|lateral-geniculate-body)$/;
+/**
+ * below the base the slab would still catch the outflow tract and the edges of the atria as islands,
+ * and the tips of the open atrioventricular leaflets and their chordae as pale strands across the cavities
+ */
+const HEART_SAX_LOW = [
+  ...HEART_SAX_OUTLYING,
+  'heart.pulmonary-trunk',
+  'heart.pulmonary-valve',
+  'heart.aorta.ascending',
+  'heart.la.wall',
+  'heart.ra.wall',
+  'heart.fibrous-skeleton',
+  'heart.mitral.anterior-cusp',
+  'heart.mitral.posterior-cusp',
+  'heart.tricuspid.anterior-cusp',
+  'heart.tricuspid.posterior-cusp',
+  'heart.tricuspid.septal-cusp',
+  'heart.chordae.mitral',
+  'heart.chordae.tricuspid'
+];
 
 /**
  * Lamina configuration: the one place to change the app's name, colours,
@@ -153,7 +173,7 @@ export const config = {
     nerve: '#efe3a8',
     valve: '#dcc3ad',
     chordae: '#efe6d8',
-    papillary: '#7c2525',
+    papillary: '#74201f',
     fibrous: '#ece4d2',
     'pericardium-fibrous': '#d9d1c4',
     serous: '#d6dce6',
@@ -261,9 +281,10 @@ export const config = {
         clip: 'base',
         up: 'anterior',
         valves: 'closed',
-        frame: ['heart.fibrous-skeleton', 'heart.mitral.anterior-cusp', 'heart.mitral.posterior-cusp', 'heart.tricuspid.anterior-cusp', 'heart.tricuspid.posterior-cusp', 'heart.tricuspid.septal-cusp', 'heart.aortic.left-cusp', 'heart.aortic.right-cusp', 'heart.aortic.posterior-cusp', 'heart.pulmonary-valve'],
         layers: { pericardium: 'off', 'great-vessels': 'on', epicardium: 'off', coronary: 'on', myocardium: 'on', endocardium: 'off', valves: 'on', conduction: 'off', blood: 'off' },
-        hide: ['heart.ra.wall', 'heart.la.wall', 'heart.svc', 'heart.ivc', 'heart.coronary-sinus', 'heart.pulmonary-vein.left-inferior', 'heart.pulmonary-vein.left-superior', 'heart.pulmonary-vein.right-inferior', 'heart.pulmonary-vein.right-superior', 'heart.aorta.arch', 'heart.aorta.descending', 'heart.pulmonary-artery.left', 'heart.pulmonary-artery.right'],
+        hide: ['heart.ra.wall', 'heart.la.wall', 'heart.svc', 'heart.ivc', 'heart.coronary-sinus', 'heart.pulmonary-vein.left-inferior', 'heart.pulmonary-vein.left-superior', 'heart.pulmonary-vein.right-inferior', 'heart.pulmonary-vein.right-superior', 'heart.aorta.arch', 'heart.aorta.descending', 'heart.pulmonary-artery.left', 'heart.pulmonary-artery.right',
+          // under the closed leaflets the chordae only show where a strand grazes through a cusp
+          'heart.chordae.mitral', 'heart.chordae.tricuspid'],
         labels: [
           { text: 'Pulmonary valve', at: 'valve:pulmonary' },
           { text: 'Aortic valve', at: 'valve:aortic' },

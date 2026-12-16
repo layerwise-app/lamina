@@ -2,7 +2,7 @@
  * Keeps the viewer in step with the atlas store (store → viewer).
  */
 import * as THREE from 'three/webgpu';
-import { config } from '~/config/lamina.config';
+import { BRAIN_EYES, BRAIN_VISUAL, config } from '~/config/lamina.config';
 import { cortexEntryFor, languageAreas } from '~/data/brain/cortex-maps';
 import { type ObjectState, U } from '~/viewer/materials';
 import type { Viewer } from '~/viewer/viewer';
@@ -18,6 +18,12 @@ export function bindViewer(viewer: Viewer, store: Store<AtlasState>, opts: { fac
       if (!p || p.layers[l.id] !== s.layers[l.id]) viewer.layerStates.set(l.id, s.layers[l.id]);
     }
     if (!p || p.peel !== s.peel) viewer.peel = s.peel;
+    // in brain Explore the eyes would float in front of the frontal lobe: they come back with a
+    // visual structure selected, and stay in Pathways (the visual pathway starts at the retina)
+    if (s.organ === 'brain' && (p?.mode !== s.mode || p.selected !== s.selected)) {
+      const visual = s.selected && (BRAIN_VISUAL.test(s.selected) || cortexEntryFor(s.selected)?.functional === 'primary-visual');
+      viewer.setContextHidden(s.mode === 'explore' && !visual ? BRAIN_EYES : []);
+    }
     if (!p || p.selected !== s.selected || p.isolate !== s.isolate) {
       viewer.select(s.selected, { isolate: s.isolate });
     } else {

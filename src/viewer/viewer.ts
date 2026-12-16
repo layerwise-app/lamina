@@ -145,6 +145,7 @@ export class Viewer {
           this.frameOrgan(false);
           if (this.pendingPlane) this.setPlane(this.pendingPlane.planeId, this.pendingPlane.opts);
         }
+        if (U.sectionOn.value > 0.5) this.scheduleFragments();
         for (const l of this.layerListeners) l(layer);
         this.cb.layerLoaded?.(layer);
       },
@@ -181,6 +182,15 @@ export class Viewer {
     this.applyStates();
   }
 
+  /** structures the current mode keeps out of the way (the eyes in brain Explore) */
+  private contextHidden = new Set<string>();
+
+  setContextHidden(ids: string[]) {
+    if (ids.length === this.contextHidden.size && ids.every((id) => this.contextHidden.has(id))) return;
+    this.contextHidden = new Set(ids);
+    this.applyStates();
+  }
+
   /** structures hidden by the current section plane (fragments the cut leaves beside the organ) */
   private planeHidden = new Set<string>();
 
@@ -190,6 +200,32 @@ export class Viewer {
     for (const [id, mesh] of this.model.meshes) {
       (mesh.userData.lw as ObjectState).clip = set.has(id) || set.has(this.model.layerOf.get(id) ?? '') ? 0 : 1;
     }
+  }
+
+  private fragTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Re-run the speck culling for the current cut: at once, or once a handle drag pauses. */
+  private scheduleFragments() {
+    if (this.organ !== 'heart' || this.disposed) return;
+    if (this.fragTimer) clearTimeout(this.fragTimer);
+    this.fragTimer = setTimeout(() => {
+      this.fragTimer = null;
+      this.applyFragments();
+    }, this.draggingHandle ? 120 : 0);
+  }
+
+  private applyFragments() {
+    const plane = U.sectionOn.value > 0.5 ? U.section.value : null;
+    const slab = U.slabOn.value > 0.5 ? U.slab.value : null;
+    const r = this.model.bounds.radius;
+    this.model.cullFragments(plane, slab, (id) => {
+      const layer = this.model.layerOf.get(id);
+      // Long-axis views look end-on at branches passing behind the wall.
+      if (layer === 'coronary') return r * (this.plane && !slab ? 0.22 : 0.12);
+      if (id === 'heart.epicardial-fat') return r * 0.12;
+      if (slab && (layer === 'conduction' || id.startsWith('heart.rv.papillary.'))) return r * 0.06;
+      return 0;
+    });
   }
 
   setGhosted(ids: string[]) {
@@ -209,14 +245,15 @@ export class Viewer {
       let dissolve = 0;
       if (pi >= 0 && pi < whole) state = 'off';
       else if (pi === whole && frac > 0 && state !== 'off') dissolve = frac;
-      if (this.hidden.has(id) || this.planeHidden.has(id)) state = 'off';
+      if (this.hidden.has(id) || this.planeHidden.has(id) || this.contextHidden.has(id)) state = 'off';
       if (state === 'on' && this.ghosted.has(id)) state = 'ghost';
       if (this.isolate && this.selected && state !== 'off') state = id === this.selected ? 'on' : 'ghost';
       const lw = mesh.userData.lw as ObjectState;
       const tissue = mesh.userData.tissue as string;
       if (state === 'off') {
         const anim = this.dissolves.get(id);
-        if (mesh.visible && !anim && !this.engine.reducedMotion && lw.dissolve < 1 && frac === 0) {
+        // fade out what was on screen; a mesh hidden as it loads never appears at all
+        if (mesh.visible && mesh.userData.shown && !anim && !this.engine.reducedMotion && lw.dissolve < 1 && frac === 0) {
           this.dissolves.set(id, { from: lw.dissolve, to: 1, t: 0, dur: 0.45 });
         } else if (!anim) {
           mesh.visible = false;
@@ -232,6 +269,7 @@ export class Viewer {
         }
         mesh.material = this.model.materialFor(tissue, state === 'ghost' ? 'ghost' : 'solid', mesh);
         mesh.userData.state = state;
+        mesh.userData.shown = true;
       }
       if (state === 'off') mesh.userData.state = 'off';
     }
@@ -321,7 +359,7 @@ export class Viewer {
       // the whole organ: fit what is actually visible from this side, so it fills the frame
       const w = upV.clone().sub(dir.clone().multiplyScalar(upV.dot(dir))).normalize();
       const u = new THREE.Vector3().crossVectors(w, dir).normalize();
-      const ext = this.model.extentOnPlane(sphere.center, u, w, (_, id) => this.model.meshes.get(id)?.visible !== false);
+      const ext = this.model.extentOnPlane(sphere.center, u, w, (_, id) => this.onScreen(id));
       target = sphere.center.clone().addScaledVector(u, (ext.minU + ext.maxU) / 2).addScaledVector(w, (ext.minW + ext.maxW) / 2);
       dist = this.fitRect((ext.maxU - ext.minU) / 2, (ext.maxW - ext.minW) / 2) + sphere.radius * 0.25;
     }
@@ -370,6 +408,7 @@ export class Viewer {
       if (!this.plane) {
         U.section.value.set(normal.x, normal.y, normal.z, -normal.dot(point));
         U.sectionOn.value = 1;
+        this.scheduleFragments();
       }
       for (const l of view.labels ?? []) {
         const at = this.anchor(l.at);
@@ -389,7 +428,10 @@ export class Viewer {
     this.setValvesClosed(false);
     this.viewLabels = [];
     this.cb.viewLabels?.(null);
-    if (!this.plane) U.sectionOn.value = 0;
+    if (!this.plane) {
+      U.sectionOn.value = 0;
+      this.scheduleFragments();
+    }
   }
 
   /** True while a view shows every valve closed; the heart driver's rest pose follows it. */
@@ -448,10 +490,17 @@ export class Viewer {
     this.setCamera({ target: target.toArray() as CameraState['target'], position: pos.toArray() as CameraState['position'], up: up.toArray() as CameraState['up'] }, true, 0.6);
   }
 
+  /** Whether structure ``id`` is shown, or about to be: not hidden and not fading out. */
+  private onScreen(id: string) {
+    const mesh = this.model.meshes.get(id);
+    if (!mesh || !mesh.visible) return false;
+    if (this.hidden.has(id) || this.planeHidden.has(id) || this.contextHidden.has(id)) return false;
+    return this.dissolves.get(id)?.to !== 1;
+  }
+
   /** Whether a sample point of structure ``id`` is on screen under the current cut. */
   private keptSample(p: THREE.Vector3, id: string) {
-    const mesh = this.model.meshes.get(id);
-    if (!mesh || !mesh.visible || this.planeHidden.has(id)) return false;
+    if (!this.onScreen(id)) return false;
     const s = U.section.value;
     if (U.sectionOn.value > 0.5 && s.x * p.x + s.y * p.y + s.z * p.z + s.w > 0.002) return false;
     const b = U.slab.value;
@@ -496,6 +545,7 @@ export class Viewer {
         U.section.value.set(normal.x, normal.y, normal.z, -normal.dot(point));
         U.sectionOn.value = 1;
       }
+      this.scheduleFragments();
       return;
     }
     const def = config.planes[this.organ].find((p) => p.id === planeId);
@@ -540,6 +590,7 @@ export class Viewer {
       U.slab.value.set(-normal.x, -normal.y, -normal.z, normal.dot(back));
       U.slabOn.value = 1;
     } else U.slabOn.value = 0;
+    this.scheduleFragments();
     // a frame on the plane slightly larger than the organ's outline, square to the textbook view
     const w = up.clone();
     const u = new THREE.Vector3().crossVectors(w, normal).normalize();
@@ -633,9 +684,12 @@ export class Viewer {
       if (!ray.intersectsSphere(tmpSphere.set(p.center, p.radius))) continue;
       const hits = p.bvh.raycast(ray, THREE.DoubleSide) as unknown as THREE.Intersection[];
       for (const h of hits) {
-        if (this.plane && U.sectionOn.value > 0.5) {
+        const face = h.face;
+        if (face && p.culled && (p.culled[face.a] || p.culled[face.b] || p.culled[face.c])) continue;
+        if (U.sectionOn.value > 0.5 && (p.mesh.userData.lw as ObjectState).clip) {
           const s = U.section.value;
-          if (s.x * h.point.x + s.y * h.point.y + s.z * h.point.z + s.w > 0) continue;
+          const d = s.x * h.point.x + s.y * h.point.y + s.z * h.point.z;
+          if (d + s.w > 0 || (U.slabOn.value > 0.5 && d < U.slab.value.w)) continue;
         }
         const d = h.point.distanceTo(ray.origin);
         if (!best || d < best.d) best = { id: p.id, point: h.point.clone(), d };
@@ -807,6 +861,7 @@ export class Viewer {
 
   dispose() {
     this.disposed = true;
+    if (this.fragTimer) clearTimeout(this.fragTimer);
     this.canvas.removeEventListener('pointerdown', this.onDown);
     this.canvas.removeEventListener('pointermove', this.onMove);
     window.removeEventListener('pointerup', this.onUp);

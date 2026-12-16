@@ -232,6 +232,12 @@ interface Look {
   transparent?: number;
   /** thin open sheets and strands (leaflets, chordae): both sides shaded, no cut cap */
   thin?: boolean;
+  /**
+   * light carried through a thin translucent sheet: faces turned to the viewer but away from the
+   * key light keep a share of the tissue colour instead of going dark grey (a leaflet's ventricular
+   * face seen through a cut)
+   */
+  fill?: number;
   /** tiling detail normal map */
   bump?: Bump;
   /** relief of the muscle-fibre striation, following the baked fibre direction */
@@ -245,10 +251,12 @@ interface Look {
 const looks: Record<string, Look> = {
   // muscle under the epicardium: fibre striation, faint grain, a wet coat
   myocardium: { roughness: 0.5, sss: 0.45, detail: 0.07, fibers: true, sheen: 0.2, clearcoat: 0.3, clearcoatRoughness: 0.3, striation: 1 },
-  papillary: { roughness: 0.5, sss: 0.45, detail: 0.07, fibers: true, sheen: 0.2, clearcoat: 0.35, clearcoatRoughness: 0.25, striation: 0.8 },
+  // papillary muscles are ventricular myocardium
+  papillary: { roughness: 0.5, sss: 0.45, detail: 0.07, fibers: true, sheen: 0.2, clearcoat: 0.3, clearcoatRoughness: 0.3, striation: 1 },
   'atrial-wall': { roughness: 0.5, sss: 0.5, detail: 0.07, fibers: true, sheen: 0.2, clearcoat: 0.3, clearcoatRoughness: 0.3, striation: 0.7 },
-  // lobulated adipose tissue: soft, translucent, a thin wet film
-  fat: { roughness: 0.4, sss: 0.45, detail: 0.06, detailScale: 60, sheen: 0.25, clearcoat: 0.4, clearcoatRoughness: 0.25, bump: { map: 'lobule', strength: 1.0, scale: 26 } },
+  // adipose tissue under the visceral pericardium: smooth and wet like the epicardium over it, with
+  // only a gentle lobulation
+  fat: { roughness: 0.34, sss: 0.45, detail: 0.04, detailScale: 60, sheen: 0.12, clearcoat: 1, clearcoatRoughness: 0.06, bump: { map: 'lobule', strength: 0.3, scale: 18 } },
   artery: { roughness: 0.32, sss: 0.35, detail: 0.04, clearcoat: 0.85, clearcoatRoughness: 0.09, core: 0.6, bump: { map: 'grain', strength: 0.18, scale: 90 } },
   vein: { roughness: 0.32, sss: 0.35, detail: 0.04, clearcoat: 0.85, clearcoatRoughness: 0.09, core: 0.55, bump: { map: 'grain', strength: 0.18, scale: 90 } },
   'pulmonary-artery': { roughness: 0.32, sss: 0.35, detail: 0.04, clearcoat: 0.85, clearcoatRoughness: 0.09, core: 0.55, bump: { map: 'grain', strength: 0.18, scale: 90 } },
@@ -262,7 +270,7 @@ const looks: Record<string, Look> = {
   cornea: { roughness: 0.04, sss: 0.1, detail: 0, clearcoat: 1, clearcoatRoughness: 0.03, transparent: 0.12, rim: 0.4 },
   iris: { roughness: 0.55, sss: 0.3, detail: 0.3, detailScale: 1400, bump: { map: 'grain', strength: 0.6, scale: 700 } },
   // valve leaflets: thin, glossy, slightly translucent collagen sheets with a fine grain
-  valve: { roughness: 0.3, sss: 0.75, detail: 0.04, clearcoat: 0.75, clearcoatRoughness: 0.1, thin: true, bump: { map: 'grain', strength: 0.45, scale: 110 } },
+  valve: { roughness: 0.3, sss: 0.75, detail: 0.04, clearcoat: 0.75, clearcoatRoughness: 0.1, thin: true, fill: 0.95, bump: { map: 'grain', strength: 0.45, scale: 110 } },
   chordae: { roughness: 0.3, sss: 0.6, detail: 0.02, clearcoat: 0.6, clearcoatRoughness: 0.12, thin: true },
   fibrous: { roughness: 0.42, sss: 0.4, detail: 0.06, clearcoat: 0.3, clearcoatRoughness: 0.2, bump: { map: 'grain', strength: 0.4, scale: 90 } },
   'pericardium-fibrous': { roughness: 0.5, sss: 0.3, detail: 0.1, detailScale: 140, clearcoat: 0.25, clearcoatRoughness: 0.3, bump: { map: 'wrinkle', strength: 1.0, scale: 32 } },
@@ -580,7 +588,8 @@ export function tissueMaterial(tissue: string, variant: Variant, opts: MaterialO
     if (look.bump?.map === 'lobule') {
       // fat lobules: pale crowns, darker creases between them
       const lob = triplanar(detailNode, look.bump.scale, restP(), geoN).r;
-      col.mulAssign(mix(float(0.8), float(1.05), smoothstep(0.15, 0.75, lob)));
+      const contrast = tissue === 'fat' ? [0.93, 1.03] : [0.8, 1.05];
+      col.mulAssign(mix(float(contrast[0]), float(contrast[1]), smoothstep(0.15, 0.75, lob)));
     }
     if (look.core) {
       // a glossy vessel wall over a darker, saturated core: face-on the blood shows through
@@ -664,6 +673,13 @@ export function tissueMaterial(tissue: string, variant: Variant, opts: MaterialO
     const e = vec3(U.accent).mul(hoverRim).toVar();
     e.addAssign(vec3(U.accent).mul(objGlow.mul(0.35).mul(rim.add(0.35))));
     if (look.emissive) e.addAssign(vec3(baseNode).mul(look.emissive));
+    if (look.fill) {
+      // the camera-relative key light sits above, left and in front of the viewer (see engine.ts)
+      const nV = toView(select(frontFacing, geoN, geoN.negate()));
+      const facing = mix(float(0.68), float(1), abs(nV.z));
+      const lit = clamp(dot(nV, normalize(vec3(-0.7, 1.0, 1.2))), 0, 1);
+      e.addAssign(vec3(baseNode).mul(facing.mul(pow(float(1).sub(lit), 1.5)).mul(look.fill)));
+    }
     // moist serous film: a cool sky-lit fresnel rim
     if (look.rim) e.addAssign(vec3(0.82, 0.88, 0.95).mul(pow(fresnel, 3.5).mul(look.rim)));
     // dissolve edge
