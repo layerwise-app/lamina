@@ -51,6 +51,9 @@ const {
   fwidth,
   normalWorldGeometry,
   positionGeometry,
+  positionViewDirection,
+  modelNormalMatrix,
+  normalLocal,
   pow,
   luminance,
   uniformArray,
@@ -117,7 +120,10 @@ export const U = {
   /** world-space plane: dot(n, p) + d > 0 is cut away */
   section: uniform(new THREE.Vector4(0, 1, 0, 0)),
   sectionOn: uniform(0),
-  /** back face of a slab cut (a short-axis slice): the far side of this plane is cut away too */
+  /**
+   * a second cut, same convention as ``section``: the back face of a slab (a short-axis slice) or a
+   * trim across the first cut (the atrial roofs above a four-chamber cut); both faces get caps
+   */
   slab: uniform(new THREE.Vector4(0, 1, 0, 0)),
   slabOn: uniform(0),
   /** heart deformation */
@@ -266,8 +272,12 @@ interface Look {
    * tissue, so it reads soft and slightly translucent instead of plastic
    */
   wrap?: number;
-  /** fine surface vessels drawn procedurally (cortex, brainstem) */
+  /** fine surface vessels drawn procedurally (cortex, brainstem; the vasa vasorum of the great arteries) */
   vessels?: number;
+  /** size of those vessels relative to the pial ones (2.5 draws them 2.5 times finer) */
+  vesselScale?: number;
+  /** small patches (about 1 cm) of lighter and darker tissue over the broad mottle */
+  blotch?: number;
   /** broad, soft patches of lighter and darker tissue (1–3 cm), as in a specimen */
   mottle?: number;
   /** cerebellar folia: fine transverse ridges, drawn procedurally */
@@ -276,7 +286,7 @@ interface Look {
   film?: boolean;
 }
 
-const MUSCLE: Look = { roughness: 0.6, sss: 0.5, detail: 0.2, mottle: 0.5, fibers: true, sheen: 0.3, clearcoat: 0.32, clearcoatRoughness: 0.3, striation: 0.28, wrap: 0.45, bump: { map: 'grain', strength: 0.35, scale: 110 } };
+const MUSCLE: Look = { roughness: 0.6, sss: 0.5, detail: 0.2, mottle: 0.5, blotch: 0.75, fibers: true, sheen: 0.3, clearcoat: 0.32, clearcoatRoughness: 0.3, striation: 0.28, wrap: 0.45, bump: { map: 'grain', strength: 0.35, scale: 110 } };
 const VESSEL: Look = { roughness: 0.34, sss: 0.45, detail: 0.06, mottle: 0.1, clearcoat: 0.8, clearcoatRoughness: 0.14, core: 0.45, wrap: 0.45, bump: { map: 'grain', strength: 0.3, scale: 90 } };
 const BRAIN: Look = { roughness: 0.55, sss: 0.55, detail: 0.08, mottle: 0.12, detailScale: 70, sheen: 0.22, clearcoat: 0.3, clearcoatRoughness: 0.28, wrap: 0.55, bump: { map: 'soft', strength: 0.6, scale: 45 } };
 
@@ -285,13 +295,13 @@ const looks: Record<string, Look> = {
   myocardium: MUSCLE,
   papillary: MUSCLE,
   'atrial-wall': { ...MUSCLE, striation: 0.25, sss: 0.6, detailScale: 90 },
-  // adipose tissue under the visceral pericardium: pale, lobulated, glistening
-  fat: { roughness: 0.32, sss: 0.7, detail: 0.06, mottle: 0.18, detailScale: 60, sheen: 0.15, clearcoat: 0.9, clearcoatRoughness: 0.1, wrap: 0.45, bump: { map: 'lobule', strength: 0.8, scale: 70 } },
+  // adipose tissue under the visceral pericardium: pale, softly lobulated, wet like the muscle beside it
+  fat: { roughness: 0.55, sss: 0.75, detail: 0.05, mottle: 0.12, detailScale: 60, sheen: 0.2, clearcoat: 0.32, clearcoatRoughness: 0.3, wrap: 0.5, bump: { map: 'lobule', strength: 0.45, scale: 55 } },
   artery: VESSEL,
   // the thick elastic wall of the aorta: pale, smooth, glossy
-  'great-artery': { ...VESSEL, roughness: 0.44, clearcoat: 0.5, clearcoatRoughness: 0.22, mottle: 0.3, core: 0.18, sss: 0.35, wrap: 0.35, bump: { map: 'grain', strength: 0.18, scale: 70 } },
+  'great-artery': { ...VESSEL, roughness: 0.44, clearcoat: 0.5, clearcoatRoughness: 0.22, mottle: 0.3, blotch: 0.25, core: 0.18, sss: 0.35, wrap: 0.35, vessels: 0.4, vesselScale: 2.2, bump: { map: 'grain', strength: 0.18, scale: 70 } },
   vein: { ...VESSEL, core: 0.5 },
-  'pulmonary-artery': { ...VESSEL, roughness: 0.44, clearcoat: 0.5, clearcoatRoughness: 0.22, mottle: 0.3, core: 0.18, sss: 0.35, wrap: 0.35, bump: { map: 'grain', strength: 0.18, scale: 70 } },
+  'pulmonary-artery': { ...VESSEL, roughness: 0.44, clearcoat: 0.5, clearcoatRoughness: 0.22, mottle: 0.3, blotch: 0.25, core: 0.18, sss: 0.35, wrap: 0.35, vessels: 0.36, vesselScale: 2.2, bump: { map: 'grain', strength: 0.18, scale: 70 } },
   'pulmonary-vein': { ...VESSEL, core: 0.45 },
   sinus: { ...VESSEL, core: 0.4, bump: { map: 'wrinkle', strength: 0.4, scale: 40 } },
   conduction: { roughness: 0.38, sss: 0.7, detail: 0.04, emissive: 0.1, clearcoat: 0.5, clearcoatRoughness: 0.2, wrap: 0.6 },
@@ -301,9 +311,9 @@ const looks: Record<string, Look> = {
   sclera: { roughness: 0.32, sss: 0.3, detail: 0.05, detailScale: 300, clearcoat: 0.85, clearcoatRoughness: 0.08, rim: 0.08 },
   cornea: { roughness: 0.04, sss: 0.1, detail: 0, clearcoat: 1, clearcoatRoughness: 0.03, transparent: 0.12, rim: 0.4 },
   iris: { roughness: 0.55, sss: 0.3, detail: 0.3, detailScale: 1400, bump: { map: 'grain', strength: 0.6, scale: 700 } },
-  // valve leaflets: thin, glossy, translucent collagen sheets with a fine grain
-  valve: { roughness: 0.38, sss: 0.85, detail: 0.06, clearcoat: 0.55, clearcoatRoughness: 0.16, thin: true, fill: 0.95, wrap: 0.7, bump: { map: 'grain', strength: 0.5, scale: 110 } },
-  chordae: { roughness: 0.3, sss: 0.6, detail: 0.02, clearcoat: 0.6, clearcoatRoughness: 0.12, thin: true },
+  // valve leaflets: thin, moist, slightly translucent collagen sheets with a fine grain
+  valve: { roughness: 0.5, sss: 0.6, detail: 0.08, clearcoat: 0.38, clearcoatRoughness: 0.24, thin: true, fill: 0.55, wrap: 0.55, bump: { map: 'grain', strength: 0.4, scale: 110 } },
+  chordae: { roughness: 0.46, sss: 0.5, detail: 0.02, clearcoat: 0.35, clearcoatRoughness: 0.2, thin: true, fill: 0.4 },
   fibrous: { roughness: 0.4, sss: 0.5, detail: 0.06, clearcoat: 0.4, clearcoatRoughness: 0.18, wrap: 0.4, bump: { map: 'grain', strength: 0.4, scale: 90 } },
   'pericardium-fibrous': { roughness: 0.48, sss: 0.35, detail: 0.1, detailScale: 140, clearcoat: 0.35, clearcoatRoughness: 0.25, wrap: 0.35, bump: { map: 'wrinkle', strength: 1.0, scale: 32 } },
   serous: { roughness: 0.25, sss: 0.3, detail: 0.04, clearcoat: 0.9, clearcoatRoughness: 0.06, rim: 0.3 },
@@ -314,7 +324,7 @@ const looks: Record<string, Look> = {
   'blood-arterial': { roughness: 0.2, sss: 0.6, detail: 0.02, clearcoat: 0.4, clearcoatRoughness: 0.1 },
   'blood-venous': { roughness: 0.2, sss: 0.6, detail: 0.02, clearcoat: 0.4, clearcoatRoughness: 0.1 },
   // cortex: pink-beige with a fine wrinkle and its surface vessels, soft and slightly translucent
-  cortex: { ...BRAIN, vessels: 1 },
+  cortex: { ...BRAIN, mottle: 0.22, blotch: 0.45, vessels: 1 },
   'cerebellar-cortex': { ...BRAIN, detailScale: 90, folia: 1, vessels: 0.5, bump: { map: 'soft', strength: 0.35, scale: 70 } },
   'white-matter': { ...BRAIN, sss: 0.65, clearcoat: 0.25, bump: { map: 'soft', strength: 0.3, scale: 45 } },
   nucleus: { ...BRAIN, sss: 0.65, clearcoat: 0.25, bump: { map: 'soft', strength: 0.3, scale: 60 } },
@@ -541,6 +551,71 @@ function vesselNet(p: any) {
   return max(l1, l2.mul(0.75)).mul(mask.mul(0.75).add(0.25));
 }
 
+/** Fat thickness (mm, baked as _fath) over which its colour fades in from the muscle's. */
+const FAT_EDGE = [0.1, 1.1] as const;
+
+/** How much the Electrical system view darkens the tissue around the conduction system. */
+const DIM_AROUND_CONDUCTION = 0.3;
+const CONDUCTION_GLOW = vec3(1.0, 0.62, 0.14);
+
+/**
+ * The Purkinje network on the ventricular muscle: two interlaced meandering line sets (noise
+ * zero-crossings, about 6 and 3 mm apart), only within a millimetre or two of a ventricular
+ * cavity and below the upper septum. Returns its glow (emissive).
+ */
+function purkinjeNet(p: any) {
+  const dc = attribute('_dcav', 'vec4');
+  const axial = attribute('_elec', 'vec4').y;
+  // _dcav is negative on the trabeculae standing into the cavity
+  const near = float(1).sub(smoothstep(0.6, 2.2, min(dc.x, dc.y)));
+  const zone = smoothstep(0.1, 0.32, axial);
+  const n1 = mx_noise_float(p.mul(170).add(vec3(2.7, 0.3, 5.1)));
+  const n2 = mx_noise_float(p.mul(330).add(vec3(8.2, 4.4, 1.9)));
+  const l1 = float(1).sub(smoothstep(0, fwidth(n1).mul(1.0).add(0.009), abs(n1)));
+  const l2 = float(1).sub(smoothstep(0, fwidth(n2).mul(1.0).add(0.006), abs(n2)));
+  // the finer set thins out towards the base
+  const net = max(l1, l2.mul(smoothstep(0.25, 0.6, axial)).mul(0.55));
+  return CONDUCTION_GLOW.mul(net.mul(near).mul(zone).mul(0.8));
+}
+
+const haloCache = new Map<string, THREE.Material>();
+
+/**
+ * The glow around a lit conduction structure: a shell pushed out along the normals, added to the
+ * image, brightest where it is seen face-on and fading to nothing at its outline. It follows its
+ * structure's cut (``clip``) and the Electrical system view's glow.
+ */
+export function conductionHaloMaterial(beating: boolean, width = 0.0011): THREE.Material {
+  const key = `${beating ? 'b' : 's'}${width}`;
+  const hit = haloCache.get(key);
+  if (hit) return hit;
+  const mat = new THREE.MeshBasicNodeMaterial();
+  mat.transparent = true;
+  mat.depthWrite = false;
+  mat.blending = THREE.AdditiveBlending;
+  mat.side = THREE.FrontSide;
+  mat.positionNode = Fn(() => {
+    const local = beating ? beatingPosition(positionLocal) : positionLocal;
+    const pw = modelWorldMatrix.mul(vec4(local, 1)).xyz;
+    const nw = normalize(modelNormalMatrix.mul(normalLocal));
+    return modelWorldMatrixInverse.mul(vec4(pw.add(nw.mul(width)), 1)).xyz;
+  })();
+  mat.colorNode = Fn(() => {
+    const side = dot(U.section.xyz, positionWorld).add(U.section.w);
+    If(U.sectionOn.greaterThan(0.5).and(side.greaterThan(0)).and(objClip.greaterThan(0.5)), () => {
+      Discard();
+    });
+    const back = dot(U.slab.xyz, positionWorld).add(U.slab.w);
+    If(U.slabOn.greaterThan(0.5).and(back.greaterThan(0)).and(objClip.greaterThan(0.5)), () => {
+      Discard();
+    });
+    const facing = abs(dot(normalView, positionViewDirection));
+    return vec4(CONDUCTION_GLOW.mul(pow(facing, 1.8).mul(U.conductionGlow).mul(0.55)), 1);
+  })();
+  haloCache.set(key, mat);
+  return mat;
+}
+
 /**
  * Cerebellar folia: fine ridges on shells around the roof of the fourth
  * ventricle (U.foliaCenter), warped a little so they do not look turned.
@@ -570,12 +645,14 @@ export interface MaterialOptions {
   cortex?: boolean;
   /** has morph targets (valve leaflets, chordae) */
   morph?: boolean;
+  /** epicardial fat with its baked thickness (_fath, mm), so its edges fade into the muscle */
+  fatEdge?: boolean;
 }
 
 export function tissueMaterial(tissue: string, variant: Variant, opts: MaterialOptions = {}): THREE.Material {
   // leaflets and chordae blend between their closed and open shapes in the shader (see morphedLocal)
   const morph = !!opts.morph;
-  const key = `${tissue}|${variant}|${opts.beating ? 1 : 0}|${opts.electrical ? 1 : 0}|${opts.perfusion ? 1 : 0}|${opts.cortex ? 1 : 0}|${opts.morph ? 1 : 0}`;
+  const key = `${tissue}|${variant}|${opts.beating ? 1 : 0}|${opts.electrical ? 1 : 0}|${opts.perfusion ? 1 : 0}|${opts.cortex ? 1 : 0}|${opts.morph ? 1 : 0}|${opts.fatEdge ? 1 : 0}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const look = lookFor(tissue);
@@ -615,16 +692,29 @@ export function tissueMaterial(tissue: string, variant: Variant, opts: MaterialO
   const across = look.fibers || look.striation ? normalize(cross(fiberWorld(), geoN)) : null;
   const fib = across && !ghost ? fiberWaves(P, across) : null;
   const folia = look.folia && !ghost ? foliaWaves(P) : null;
-  const vessels = look.vessels && !ghost ? vesselNet(P) : null;
+  const vessels = look.vessels && !ghost ? vesselNet(look.vesselScale ? P.mul(look.vesselScale) : P) : null;
+  // smaller patches over the broad mottle, a little bluer where darker (as in a specimen)
+  const blotch = look.blotch && !ghost ? mx_noise_float(P.mul(110).add(vec3(4.1, 7.7, 2.3))).add(mx_noise_float(P.mul(260)).mul(0.35)) : null;
   const patches = look.mottle && !ghost ? smoothstep(-0.26, 0.26, mx_noise_float(P.mul(36)).add(mx_noise_float(P.mul(90)).mul(0.45))).mul(look.mottle * 2).add(0.5 - look.mottle) : null;
   // an opened organ: the deeper a surface lies behind the cut, the more it sits in the cavity's shade
   // (albedo, scattering and wrap light alike), so the cut face reads first and the chambers fall away
   const behind = dot(U.section.xyz, positionWorld).add(U.section.w).negate();
   const inside = smoothstep(0.0008, 0.016, behind).mul(U.sectionOn).mul(objClip);
   const cavity = float(1).sub(inside.mul(0.62));
+  // Epicardial fat: where it thins out towards its edges the muscle shows through, so it fades into
+  // the myocardium instead of ending in a hard line (the edge wanders a little, as real fat does);
+  // even where thickest a little of the muscle's colour comes through the translucent fat
+  let own: any = vec3(baseNode);
+  if (opts.fatEdge) {
+    const h = attribute('_fath', 'float').add(mx_noise_float(P.mul(220)).mul(0.25));
+    const muscle = tissueColor('myocardium');
+    own = mix(vec3(muscle.r, muscle.g, muscle.b).mul(1.3), own, smoothstep(FAT_EDGE[0], FAT_EDGE[1], h).mul(0.8));
+  }
   // the colour light picks up in the tissue: its own, or the view's tint / map colour over it
-  const tinted = mix(vec3(baseNode), objOverride.xyz, objOverride.w);
-  mat.thicknessColorNode = tinted.mul(vec3(1.15, 0.75, 0.65)).mul(sss).mul(cavity);
+  const tinted = mix(own, objOverride.xyz, objOverride.w);
+  // light scattered in muscle comes out redder; in fat it stays a warm yellow
+  const scatterTint = tissue === 'fat' ? vec3(1.05, 0.95, 0.7) : vec3(1.15, 0.75, 0.65);
+  mat.thicknessColorNode = tinted.mul(scatterTint).mul(sss).mul(cavity);
 
   // Section plane, dissolve: discard
   // a plain JS helper, so its statements are inlined into the calling Fn's stack
@@ -647,19 +737,21 @@ export function tissueMaterial(tissue: string, variant: Variant, opts: MaterialO
 
   mat.colorNode = Fn(() => {
     clipping();
-    const col = vec3(baseNode).toVar();
+    const col = vec3(own).toVar();
     // tissue detail: soft mottling and grain
     const mottle = detail.g.sub(0.5).mul(look.detail * 1.4);
     const grain = detail.b.sub(0.5).mul(look.detail * 0.6);
     col.mulAssign(float(1).add(mottle).add(grain));
     if (patches) col.mulAssign(mix(vec3(0.5, 0.4, 0.5), vec3(1.22, 1.14, 1.1), patches));
+    if (blotch) col.mulAssign(mix(vec3(0.8, 0.76, 0.84), vec3(1.14, 1.1, 1.04), smoothstep(-0.32, 0.32, blotch)).sub(1).mul(look.blotch ?? 0).add(1));
     // bundles along the local fibre direction (baked helix angle): grooves darker, crowns a little paler
     if (fib) col.mulAssign(float(1).add(fib.x.mul(0.16)));
     if (look.bump?.map === 'lobule' && !ghost) {
-      // fat lobules: pale crowns, slightly golden creases between them
+      // fat lobules: faintly paler crowns, slightly warmer creases between them
       const lob = triplanar(detailNode, look.bump.scale, P, geoN).r;
-      col.mulAssign(mix(vec3(0.86, 0.8, 0.66), vec3(1.04, 1.03, 1.0), smoothstep(0.15, 0.75, lob)));
+      col.mulAssign(mix(vec3(0.93, 0.9, 0.84), vec3(1.02, 1.02, 1.0), smoothstep(0.15, 0.75, lob)));
     }
+
     if (look.core) {
       // a glossy vessel wall over a darker, saturated core: face-on the blood shows through
       const facing = pow(float(1).sub(fresnel), 1.4);
@@ -730,6 +822,8 @@ export function tissueMaterial(tissue: string, variant: Variant, opts: MaterialO
     // trabeculae: the inner muscle surface is ridged and shadowed between its columns
     if (fib) col.mulAssign(float(1).add(fib.x.mul(0.22).mul(inside)));
     col.mulAssign(cavity);
+    // the Electrical system view lights the conduction system and dims everything around it
+    if (tissue !== 'conduction') col.mulAssign(float(1).sub(U.conductionGlow.mul(DIM_AROUND_CONDUCTION)));
     if (look.thin) return col;
     // the inside of a cut shell seen through the section (where no cap covers it): darker tissue
     const cap = col.mul(0.72);
@@ -774,8 +868,15 @@ export function tissueMaterial(tissue: string, variant: Variant, opts: MaterialO
     e.addAssign(vec3(U.accent).mul(objGlow.mul(0.4).mul(rimEdge.add(0.3))));
     if (look.emissive) e.addAssign(vec3(baseNode).mul(look.emissive));
     if (tissue === 'conduction') {
-      // lit from within: a warm core glow and a bright halo at the edges
-      e.addAssign(vec3(baseNode).mul(vec3(1.5, 1.15, 0.7)).mul(U.conductionGlow.mul(rimEdge.mul(1.8).add(1.1))));
+      // lit from within: a hot core and a bright rim (the halo shell adds the glow around it)
+      e.addAssign(vec3(baseNode).mul(vec3(1.25, 0.82, 0.22)).mul(U.conductionGlow.mul(rimEdge.mul(0.6).add(0.95))));
+    }
+    if ((tissue === 'myocardium' || tissue === 'papillary') && opts.electrical && !ghost) {
+      // the Purkinje network: a fine glowing mesh just under the ventricular endocardium, over the
+      // lower two thirds of both ventricles (the strands of the model's own Purkinje tree run in it)
+      If(U.conductionGlow.greaterThan(0.01), () => {
+        e.addAssign(purkinjeNet(P).mul(U.conductionGlow));
+      });
     }
     if (!ghost && !look.thin && look.wrap) {
       // wrap lighting: the key light reaches past the terminator, reddened by scattering
@@ -784,7 +885,7 @@ export function tissueMaterial(tissue: string, variant: Variant, opts: MaterialO
       const w = look.wrap;
       const wrapped = clamp(ndl.add(w).div(1 + w), 0, 1);
       const extra = max(wrapped.sub(max(ndl, 0)), 0);
-      e.addAssign(tinted.mul(vec3(1.0, 0.5, 0.4)).mul(extra.mul(w * 0.55)).mul(U.softLight).mul(cavity));
+      e.addAssign(tinted.mul(tissue === 'fat' ? vec3(1.0, 0.85, 0.55) : vec3(1.0, 0.5, 0.4)).mul(extra.mul(w * 0.55)).mul(U.softLight).mul(cavity));
       // a warm rim from the light behind, only on the silhouette it faces
       const rimFacing = clamp(dot(normalize(vec3(nV.x, nV.y, 0).add(vec3(0, 0, 0.0001))), normalize(vec3(rimDirView.x, rimDirView.y, 0))), 0, 1);
       e.addAssign(mix(tinted, vec3(1, 0.88, 0.8), 0.45).mul(pow(fresnel, 2.6).mul(rimFacing).mul(0.28)).mul(U.softLight).mul(cavity));
@@ -821,7 +922,9 @@ export function tissueMaterial(tissue: string, variant: Variant, opts: MaterialO
     }
     return look.thin ? e : select(frontFacing, e, vec3(0));
   });
-  mat.emissiveNode = emissiveTerm();
+  const emissive: any = emissiveTerm();
+  // the tissue around a lit conduction system is dimmed (its own glow too)
+  mat.emissiveNode = tissue === 'conduction' ? emissive : emissive.mul(float(1).sub(U.conductionGlow.mul(DIM_AROUND_CONDUCTION * 0.6)));
 
   if (opts.beating || morph) mat.positionNode = opts.beating ? beatingPosition(morph ? morphedLocal() : positionLocal) : morphedLocal();
 
@@ -829,7 +932,9 @@ export function tissueMaterial(tissue: string, variant: Variant, opts: MaterialO
     mat.transparent = true;
     mat.depthWrite = false;
     mat.side = THREE.FrontSide;
-    mat.opacityNode = fresnel.pow(1.6).mul(0.5).add(0.035).mul(U.ghostStrength);
+    // a coloured ghost of cortex (a lobe ghosted over the insula) keeps a veil of its colour, so it still reads
+    const veil = opts.cortex ? objOverride.w.mul(0.3) : float(0);
+    mat.opacityNode = fresnel.pow(1.6).mul(0.5).add(0.035).add(veil).mul(U.ghostStrength);
   } else if (look.transparent) {
     mat.transparent = true;
     mat.depthWrite = false;
@@ -852,20 +957,25 @@ export function tissueMaterial(tissue: string, variant: Variant, opts: MaterialO
 /** Closed solid tissue gets a stencil cap; thin sheets and see-through layers do not. */
 export function capsTissue(tissue: string): boolean {
   const look = lookFor(tissue);
-  // CSF fills the ventricles and subarachnoid space, so its cut shows as fluid; valve leaflets are
-  // thin but closed solids, so a cut through one shows solid leaflet tissue rather than its hollow inside
-  return (!look.thin || tissue === 'valve') && (!look.transparent || tissue === 'csf');
+  // CSF fills the ventricles and subarachnoid space, so its cut shows as fluid. Leaflets are under a
+  // millimetre thick: a cap would only outline their cut edge in a bright rim.
+  return !look.thin && (!look.transparent || tissue === 'csf');
 }
 
 const stencilCache = new Map<string, THREE.Material>();
+
+/** Which cut a cap belongs to: the main section (``a``) or the second cut (``b``, slab back or trim). */
+export type CapPlane = 'a' | 'b';
 
 /**
  * Invisible pass over a structure's kept half that flips one stencil bit per
  * surface crossed: where the bit ends up set, the section plane lies inside
  * the structure. ``beating`` applies the same wall motion as the tissue.
+ * Each cut counts the structure clipped by itself alone: whether a point of a
+ * plane lies inside a solid does not depend on the other cut.
  */
-export function capStencilMaterial(beating: boolean, morph = false): THREE.Material {
-  const key = `${beating ? 'b' : 's'}${morph ? 'm' : ''}`;
+export function capStencilMaterial(beating: boolean, morph = false, which: CapPlane = 'a'): THREE.Material {
+  const key = `${beating ? 'b' : 's'}${morph ? 'm' : ''}${which}`;
   const hit = stencilCache.get(key);
   if (hit) return hit;
   const mat = new THREE.MeshBasicNodeMaterial();
@@ -880,14 +990,37 @@ export function capStencilMaterial(beating: boolean, morph = false): THREE.Mater
   mat.stencilZFail = THREE.InvertStencilOp;
   mat.stencilZPass = THREE.InvertStencilOp;
   if (beating || morph) mat.positionNode = beating ? beatingPosition(morph ? morphedLocal() : positionLocal) : morphedLocal();
+  const plane = which === 'a' ? U.section : U.slab;
   mat.colorNode = Fn(() => {
-    const side = dot(U.section.xyz, positionWorld).add(U.section.w);
+    const side = dot(plane.xyz, positionWorld).add(plane.w);
     If(side.greaterThan(0), () => {
       Discard();
     });
     return vec4(0, 0, 0, 1);
   })();
   stencilCache.set(key, mat);
+  return mat;
+}
+
+/**
+ * Clears the cap stencil bit over the whole screen between the two cuts' caps: a cap that the
+ * other cut clips leaves its stencil bits behind where it was discarded.
+ */
+export function stencilClearMaterial(): THREE.Material {
+  const mat = new THREE.MeshBasicNodeMaterial();
+  mat.colorWrite = false;
+  mat.depthWrite = false;
+  mat.depthTest = false;
+  mat.side = THREE.DoubleSide;
+  mat.stencilWrite = true;
+  mat.stencilRef = 0;
+  mat.stencilFunc = THREE.AlwaysStencilFunc;
+  mat.stencilWriteMask = 1;
+  mat.stencilFail = THREE.ReplaceStencilOp;
+  mat.stencilZFail = THREE.ReplaceStencilOp;
+  mat.stencilZPass = THREE.ReplaceStencilOp;
+  mat.vertexNode = vec4(positionGeometry.xy, 0, 1);
+  mat.colorNode = vec4(0, 0, 0, 1);
   return mat;
 }
 
@@ -917,7 +1050,7 @@ const GREY_CUT = new Set(['cortex', 'cerebellar-cortex', 'nucleus']);
  * axis in a short-axis cut, running along the wall in a long-axis cut), grey matter a fine stipple,
  * white matter faint tracts, fat its lobules, all under a wet, slightly glossy surface.
  */
-export function capPlaneMaterial(tissue: string): THREE.Material {
+export function capPlaneMaterial(tissue: string, which: CapPlane = 'a'): THREE.Material {
   const base = new THREE.Color(CUT_COLOR[tissue] ?? config.tissue[tissue] ?? '#b0a0a0').lerp(new THREE.Color('#ffffff'), CUT_COLOR[tissue] ? 0 : 0.08);
   const mat = new THREE.MeshPhysicalNodeMaterial({ color: base, roughness: 0.66, metalness: 0, clearcoat: 0.16, clearcoatRoughness: 0.3 });
   mat.side = THREE.DoubleSide;
@@ -930,7 +1063,10 @@ export function capPlaneMaterial(tissue: string): THREE.Material {
   mat.stencilZFail = THREE.ZeroStencilOp;
   mat.stencilZPass = THREE.ZeroStencilOp;
   const p = positionWorld;
-  const n = U.section.xyz;
+  const own = which === 'a' ? U.section : U.slab;
+  const other = which === 'a' ? U.slab : U.section;
+  const otherOn = which === 'a' ? U.slabOn : U.sectionOn;
+  const n = own.xyz;
   const detail = triplanar(detailNode, 120, p, normalWorld);
   let col: any = vec3(base.r, base.g, base.b).mul(float(1).add(detail.g.sub(0.5).mul(0.2)));
   if (MUSCLE_CUT.has(tissue)) {
@@ -960,8 +1096,28 @@ export function capPlaneMaterial(tissue: string): THREE.Material {
     const lob = triplanar(detailNode, 30, p, normalWorld).r;
     col = col.mul(mix(vec3(0.84, 0.76, 0.6), vec3(1.04, 1.03, 1.0), smoothstep(0.15, 0.75, lob)));
   }
-  mat.colorNode = col;
+  const shaded = col;
+  // a cap ends where the other cut begins
+  mat.colorNode = Fn(() => {
+    If(otherOn.greaterThan(0.5).and(dot(other.xyz, p).add(other.w).greaterThan(0)), () => {
+      Discard();
+    });
+    return shaded.mul(float(1).sub(U.conductionGlow.mul(DIM_AROUND_CONDUCTION)));
+  })();
   return mat;
+}
+
+/** The surface of a structure seen only where it is cut: not drawn at all (its caps still are). */
+let sectionOnlyMat: THREE.Material | null = null;
+export function sectionOnlyMaterial(): THREE.Material {
+  if (sectionOnlyMat) return sectionOnlyMat;
+  const m = new THREE.MeshBasicNodeMaterial();
+  m.colorWrite = false;
+  m.depthWrite = false;
+  m.depthTest = true;
+  m.name = 'section-only';
+  sectionOnlyMat = m;
+  return m;
 }
 
 /** Plain unlit material for schematic tubes, particles and handles. */

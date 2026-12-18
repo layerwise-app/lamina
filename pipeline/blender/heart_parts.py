@@ -216,7 +216,7 @@ def av_valve(ring, R, spans, coapt, Nu=46, Nv=14, depth=6.5, comm_depth=3.0, bil
         f_open = ann + d_open * (L * 0.97)[:, None]
         c_open = (ann + f_open) / 2 - inward * 1.3
         opened = bezier(ann, c_open, f_open, v)
-        thick = 0.62 + 0.22 * (1 - v)[None, :] + 0.28 * np.exp(-((1 - v[None, :]) / 0.12) ** 2)
+        thick = 0.46 + 0.16 * (1 - v)[None, :] + 0.22 * np.exp(-((1 - v[None, :]) / 0.12) ** 2)
         thick = np.broadcast_to(thick, (Nu, Nv)).copy()
         out[mid] = Leaflet(closed, opened, thick, n)
     return out
@@ -323,7 +323,7 @@ def chordae_set(tips, attachments, n, seed=3):
                     trunk = resample_count(catmull_rom([start, (start + B) / 2 + side * slack, B + downs[0] * 1.8, B], 6), 14)
                 else:
                     trunk = _bowed(start, B, 14, slack, side)
-                r0 = 0.55 if strut else 0.42
+                r0 = 0.32 if strut else 0.25
                 parts.append(tube(trunk, np.linspace(r0, r0 * 0.75, len(trunk)), sides=8))
                 if len(tr) == 2:
                     d = unit(B - start)
@@ -333,7 +333,7 @@ def chordae_set(tips, attachments, n, seed=3):
                         sl = 0.5 * math.sqrt(max(lc * lc - lo * lo, 0.0))
                         P = catmull_rom([B - d * 0.8, B + d * 0.6, (B + p) / 2 + side * sl, p + dn * 1.4, p], 4)
                         P = resample_count(P, 10)
-                        parts.append(tube(P, np.linspace(0.3, 0.18, len(P)), sides=8))
+                        parts.append(tube(P, np.linspace(0.17, 0.1, len(P)), sides=8))
             cords += 1 + (len(tr) if len(tr) == 2 else 0)
     Vc, T = join_arrays(parts_c)
     Vo, To = join_arrays(parts_o)
@@ -391,7 +391,7 @@ def purkinje_tree(bvh, attractors, roots, offset=0.7, step=1.8, influence=13.0, 
     return np.array(nodes), np.array(parent)
 
 
-def tree_tubes(nodes, parent, r_tip=0.12, r_root=0.42, sides=5):
+def tree_tubes(nodes, parent, r_tip=0.12, r_root=0.38, sides=5):
     """Tapered tubes along the chains of a tree (radius grows with the leaves served)."""
     n = len(nodes)
     children = [[] for _ in range(n)]

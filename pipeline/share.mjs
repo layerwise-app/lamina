@@ -29,7 +29,7 @@ const outDir = join(root, 'public', 'og');
 /** Renders: organ, layers, camera direction (glTF axes) and the frame shape. */
 const RENDERS = [
   { id: 'heart', organ: 'heart', layers: ['great-vessels', 'epicardium', 'coronary', 'myocardium'], hide: ['heart.epicardium'], dir: config.views.heart[0].direction, w: 900, h: 900 },
-  { id: 'brain', organ: 'brain', layers: ['cortex', 'arteries', 'nerves', 'deep'], hide: BRAIN_EYES, dir: config.views.brain[0].direction, w: 1000, h: 900 }
+  { id: 'brain', organ: 'brain', layers: ['cortex', 'arteries', 'deep'], hide: BRAIN_EYES, dir: config.views.brain[0].direction, w: 1000, h: 900 }
 ];
 
 /** Images: which render(s), and the words that go with them. */

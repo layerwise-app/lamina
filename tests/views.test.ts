@@ -60,11 +60,21 @@ describe('curated views', () => {
             ...(v.show ?? []),
             ...(v.highlight ?? []),
             ...(v.unclipped ?? []),
+            ...(v.sectionOnly ?? []),
+            ...(v.ontoCut ?? []),
             ...(v.camera.frame ?? []),
             ...Object.keys(v.tints ?? {}),
             ...v.entries.flatMap((e) => e.ids)
           ];
           for (const sel of sels) expect(resolveSel(organ, sel).length, `${v.id}: ${sel}`).toBeGreaterThan(0);
+        }
+      });
+
+      it('keeps schematic moves to structures the cut leaves whole', () => {
+        for (const v of views) {
+          const whole = new Set((v.unclipped ?? []).flatMap((sel) => resolveSel(organ, sel)));
+          for (const sel of v.ontoCut ?? []) for (const id of resolveSel(organ, sel)) expect(whole.has(id), `${v.id}: ${id}`).toBe(true);
+          if (v.sectionOnly?.length) expect(v.cut, `${v.id}: sectionOnly needs a cut`).toBeTruthy();
         }
       });
 

@@ -152,7 +152,7 @@ export const config = {
     myocardium: '#74291f',
     'atrial-wall': '#7a3026',
     papillary: '#74291f',
-    fat: '#bf9a62',
+    fat: '#bea67c',
     artery: '#a8322a',
     'great-artery': '#9c6c64',
     vein: '#57304a',
@@ -160,8 +160,8 @@ export const config = {
     'pulmonary-vein': '#7d4552',
     conduction: '#ecc679',
     nerve: '#eadcb4',
-    valve: '#d3a797',
-    chordae: '#ead8c6',
+    valve: '#c39183',
+    chordae: '#d6c2a4',
     fibrous: '#eadfce',
     'pericardium-fibrous': '#d8cabb',
     serous: '#dcd6d6',
@@ -238,7 +238,7 @@ export const config = {
       { id: 'deep', label: 'Deep nuclei and brainstem', color: '#c7a196', peel: true, initial: 'on' },
       { id: 'ventricles', label: 'Ventricles', color: '#a8d8e2', peel: true, initial: 'on' },
       { id: 'arteries', label: 'Arteries', color: '#b23a2c', peel: false, initial: 'on' },
-      { id: 'nerves', label: 'Cranial nerves', color: '#efe3a8', peel: false, initial: 'on' }
+      { id: 'nerves', label: 'Cranial nerves', color: '#efe3a8', peel: false, initial: 'off' }
     ] as LayerConfig[]
   },
 

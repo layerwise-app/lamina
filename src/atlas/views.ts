@@ -13,7 +13,7 @@ export type { AtlasView, ViewEntry };
 
 const cache = new Map<string, string[]>();
 
-/** Mesh IDs a selector stands for: an ID, `group:<id>` (with child groups) or `group:<id>@l|r`. */
+/** Mesh IDs a selector stands for: an ID, `group:<id>` (with child groups), `group:<id>@l|r` or `layer:<id>`. */
 export function resolveSel(organ: OrganKey, sel: Sel): string[] {
   const key = `${organ}|${sel}`;
   const hit = cache.get(key);
@@ -36,6 +36,11 @@ export function resolveSel(organ: OrganKey, sel: Sel): string[] {
     const want = side === 'l' ? 'left' : side === 'r' ? 'right' : null;
     out = structuresFor(organ)
       .filter((s) => ids.has(s.group) && (!want || s.side === want))
+      .map((s) => s.id);
+  } else if (sel.startsWith('layer:')) {
+    const layer = sel.slice(6);
+    out = structuresFor(organ)
+      .filter((s) => s.layer === layer)
       .map((s) => s.id);
   } else out = structureById.has(sel) ? [sel] : [];
   cache.set(key, out);
@@ -64,8 +69,11 @@ export function viewScene(organ: OrganKey, view: AtlasView): ViewScene {
     highlight: resolveAll(organ, view.highlight),
     tints,
     unclipped: resolveAll(organ, view.unclipped),
+    ontoCut: resolveAll(organ, view.ontoCut),
+    sectionOnly: resolveAll(organ, view.sectionOnly),
     valvesClosed: !!view.valvesClosed,
     glowConduction: !!view.glowConduction,
+    ghostStrength: view.ghostStrength ?? 1,
     labels: view.labels ?? [],
     cut: view.cut ?? null,
     camera: { ...view.camera, frame: view.camera.frame ? resolveAll(organ, view.camera.frame) : undefined }

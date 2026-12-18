@@ -16,7 +16,7 @@ import type { OrganId } from './types';
 
 export type Sel = string;
 export type LayerMode = 'on' | 'off' | 'ghost';
-export type AnatomicalUp = 'superior' | 'anterior' | 'posterior' | 'base';
+export type AnatomicalUp = 'superior' | 'anterior' | 'posterior' | 'base' | 'septum';
 
 export interface ViewCut {
   /** key of a plane in the organ's model manifest (`meta.planes`) */
@@ -27,6 +27,23 @@ export interface ViewCut {
   slab?: number;
   /** move the cut along its normal (fraction of the organ radius; negative cuts deeper into what is kept) */
   offset?: number;
+  /**
+   * a second plane across the first, removing the side its normal points to (another manifest
+   * plane, moved along its normal by ``offset``): trims ragged edges such as the atrial roofs
+   */
+  trim?: ViewTrim;
+}
+
+/**
+ * A trim plane: a manifest plane (``plane``), or square to the first cut with its normal along an
+ * anatomical direction in that cut (``along``) and through the crux of the heart (between the two
+ * atrioventricular valves); either way moved ``offset`` organ radii along its normal.
+ */
+export interface ViewTrim {
+  plane?: string;
+  along?: AnatomicalUp;
+  offset?: number;
+  flip?: boolean;
 }
 
 export interface ViewCamera {
@@ -42,6 +59,8 @@ export interface ViewCamera {
   frame?: Sel[];
   /** > 1 moves closer than the fit */
   zoom?: number;
+  /** share of the free viewport height the framed structures fill (the default is 0.72) */
+  fill?: number;
   /** move the framed point (fractions of the framed half-width and half-height, screen right and up) */
   shift?: [number, number];
 }
@@ -89,10 +108,19 @@ export interface AtlasView {
   tints?: Record<Sel, string>;
   /** structures exempt from the cut (they stay whole) */
   unclipped?: Sel[];
+  /** structures seen only where the cut passes through them (their cut faces, not their surface) */
+  sectionOnly?: Sel[];
+  /**
+   * structures exempt from the cut that lie well in front of it, moved back onto it as in a
+   * schematic (the sinuatrial node, high in the right atrium, on the four-chamber cut)
+   */
+  ontoCut?: Sel[];
   /** all valves shown closed (the isovolumic moment) */
   valvesClosed?: boolean;
   /** the conduction system lit from within */
   glowConduction?: boolean;
+  /** opacity of the ghosted structures (1 is the usual haze) */
+  ghostStrength?: number;
   /** cortex colouring */
   cortex?: 'lobe' | 'function' | 'territory';
   /** labels pinned to anatomy (`valve:<key>` or `landmark:<key>` in the model manifest) */
@@ -136,8 +164,19 @@ const TRICUSPID_TEXT =
 const AORTIC_TEXT =
   'Three semilunar cusps, right, left and posterior, guard the outflow of the left ventricle. Behind each cusp the aortic wall bulges into a sinus, and the right and left coronary arteries arise from the right and left sinuses. The valve opens in systole, and its closing makes the aortic part of the second heart sound.';
 
+/** how far the Ventricular wall view looks down onto its slab from square-on (degrees) */
+const WALL_TILT = 30;
+
 /** the chambers seen in the four-chamber cut */
 const FOUR_CHAMBER_LAYERS: Record<string, LayerMode> = { pericardium: 'off', 'great-vessels': 'on', epicardium: 'on', coronary: 'on', myocardium: 'on', endocardium: 'off', valves: 'on', conduction: 'off', blood: 'off' };
+/**
+ * The textbook four-chamber cut: square to the camera with the septum upright, the atrial roofs
+ * trimmed level above the valves, and nothing on the outside (fat, coronary vessels, veins) that
+ * the cut would leave as loose rings and specks.
+ */
+const CHAMBER_CUT = { plane: 'four-chamber', trim: { along: 'septum' as const, offset: 0.4 } };
+const CHAMBER_LAYERS: Record<string, LayerMode> = { ...FOUR_CHAMBER_LAYERS, epicardium: 'off', coronary: 'off' };
+const CHAMBER_HIDE: Sel[] = [...HEART_OUTLYING, 'heart.ivc', 'heart.coronary-sinus', 'heart.fibrous-skeleton'];
 
 export const heartViews: AtlasView[] = [
   {
@@ -147,7 +186,7 @@ export const heartViews: AtlasView[] = [
     label: 'Cardiovascular',
     title: 'Heart',
     text: 'A muscular pump about the size of a fist, lying behind the sternum in the middle mediastinum. The right side sends blood through the lungs and the left side drives it round the body, and four valves keep it moving forward. The heart muscle is fed by its own coronary arteries, which run over the surface under the fat.',
-    camera: { direction: [0.25, 0.1, 1] },
+    camera: { direction: [0.25, 0.1, 1], fill: 0.88 },
     layers: { pericardium: 'off', blood: 'off' },
     hide: ['heart.epicardium'],
     entries: [
@@ -170,10 +209,10 @@ export const heartViews: AtlasView[] = [
     label: 'Heart',
     title: 'Heart chambers',
     text: 'Cut in the four-chamber plane, the heart opens like a book: the right atrium and ventricle on one side of the septum, the left atrium and ventricle on the other. The left ventricular wall is about three times as thick as the right, because it pumps against the pressure of the whole body. Papillary muscles and chordae tendineae tether the mitral and tricuspid leaflets so they close without turning inside out.',
-    camera: { face: true, up: 'base' },
-    cut: { plane: 'four-chamber' },
-    layers: FOUR_CHAMBER_LAYERS,
-    hide: [...HEART_OUTLYING, 'heart.epicardium'],
+    camera: { face: true, up: 'septum', tilt: [0, 10] },
+    cut: CHAMBER_CUT,
+    layers: CHAMBER_LAYERS,
+    hide: CHAMBER_HIDE,
     entries: [
       { label: 'Left ventricle', ids: ['heart.lv.myocardium'] },
       { label: 'Right ventricle', ids: ['heart.rv.myocardium'] },
@@ -299,13 +338,15 @@ export const heartViews: AtlasView[] = [
     label: 'Heart',
     title: 'Electrical system',
     text: 'Each beat starts in the sinuatrial node, high in the wall of the right atrium. The impulse spreads over both atria, is held back for about a tenth of a second in the atrioventricular node, then runs down the bundle of His and its right and left bundle branches. The Purkinje network carries it under the endocardium, so the ventricles contract from the apex upwards.',
-    camera: { face: true, up: 'base' },
-    cut: { plane: 'four-chamber' },
-    layers: { ...FOUR_CHAMBER_LAYERS, conduction: 'on' },
-    hide: [...HEART_OUTLYING, 'heart.epicardium'],
+    camera: { face: true, up: 'septum', tilt: [0, 10] },
+    // the atrial roofs trimmed a little higher, so the sinuatrial node sits in the right atrial wall
+    cut: { ...CHAMBER_CUT, trim: { ...CHAMBER_CUT.trim, offset: 0.52 } },
+    layers: { ...CHAMBER_LAYERS, conduction: 'on' },
+    hide: CHAMBER_HIDE,
     highlight: ['group:conduction'],
     glowConduction: true,
     unclipped: ['heart.conduction.sa-node', 'heart.conduction.av-node', 'heart.conduction.av-bundle', 'heart.conduction.right-bundle', 'heart.conduction.left-bundle'],
+    ontoCut: ['heart.conduction.sa-node'],
     entries: [
       { label: 'Sinuatrial node', ids: ['heart.conduction.sa-node'] },
       { label: 'Atrioventricular node', ids: ['heart.conduction.av-node'] },
@@ -325,23 +366,35 @@ export const heartViews: AtlasView[] = [
     organ: 'heart',
     menu: 'Ventricular wall',
     label: 'Heart',
-    title: 'Left ventricular wall',
-    text: 'A slice across the left ventricle at the level of the papillary muscles shows the three layers of the heart wall. Epicardium and its fat cover the outside, myocardium makes up most of the 10–12 mm wall, and smooth endocardium lines the cavity over ridges of muscle, the trabeculae carneae. The muscle fibres turn through the wall: oblique under the epicardium, circular in the middle, oblique the other way under the endocardium.',
-    camera: { face: true, up: 'anterior', zoom: 1.1, shift: [0.2, 0], tilt: [-28, 20] },
-    cut: { plane: 'sax-papillary', slab: 0.2 },
-    layers: { pericardium: 'off', 'great-vessels': 'on', epicardium: 'on', coronary: 'on', myocardium: 'on', endocardium: 'on', valves: 'on', conduction: 'off', blood: 'off' },
-    hide: [...HEART_OUTLYING, 'heart.ivc', 'heart.coronary-sinus', 'heart.pulmonary-trunk', 'heart.pulmonary-valve', 'heart.aorta.ascending', 'heart.la.wall', 'heart.ra.wall', 'heart.fibrous-skeleton', ...MITRAL, ...TRICUSPID, ...CHORDAE],
+    title: 'Ventricular wall',
+    text: 'A slab about 1 cm thick, cut across both ventricles at the level of the papillary muscles and seen from above. The left ventricle is a thick ring of muscle, 10–12 mm, with its two papillary muscles and the ridged trabeculae carneae inside; the right ventricle is a thin crescent wrapped around the septum. On the cut faces the muscle fibres can be seen turning through the wall, and the coronary vessels show in section in the fat of the grooves.',
+    camera: { face: true, up: 'anterior', tilt: [0, WALL_TILT], zoom: 0.85 },
+    // the plane through the papillary muscles, flipped so the slab is seen from the base, moved up
+    // half the slab so it is centred on that level
+    cut: { plane: 'sax-papillary', flip: true, offset: 0.05, slab: 0.1 },
+    layers: { pericardium: 'off', 'great-vessels': 'off', epicardium: 'on', coronary: 'on', myocardium: 'on', endocardium: 'off', valves: 'on', conduction: 'off', blood: 'off' },
+    // the coronary vessels only as their cross-sections in the fat of the interventricular grooves
+    // (the free-wall branches run on the muscle, outside the thin fat, and would float as specks)
+    hide: [
+      ...HEART_OUTLYING,
+      ...['heart.ivc', 'heart.coronary-sinus', 'heart.la.wall', 'heart.ra.wall', 'heart.fibrous-skeleton', ...MITRAL, ...TRICUSPID, ...CHORDAE, ...AORTIC, 'heart.pulmonary-valve'],
+      ...['heart.coronary.diagonal', 'heart.coronary.right-marginal', 'heart.coronary.posterolateral', 'heart.coronary.conus', 'heart.coronary.circumflex', 'heart.coronary.rca'],
+      ...['heart.vein.right-marginal', 'heart.vein.small-cardiac']
+    ],
+    sectionOnly: ['layer:coronary'],
     entries: [
-      { label: 'Epicardium', ids: ['heart.epicardium'] },
-      { label: 'Subepicardial fat', ids: ['heart.epicardial-fat'] },
-      { label: 'Myocardium', ids: ['heart.lv.myocardium'] },
-      { label: 'Endocardium', ids: ['heart.endocardium'] },
+      { label: 'Left ventricle', ids: ['heart.lv.myocardium'] },
+      { label: 'Right ventricle', ids: ['heart.rv.myocardium'] },
+      { label: 'Interventricular septum', ids: ['heart.septum.muscular'] },
       {
         label: 'Papillary muscles',
         ids: ['heart.lv.papillary.anterior', 'heart.lv.papillary.posterior'],
         text: 'The anterolateral and posteromedial papillary muscles rise from the left ventricular wall and anchor the chordae of both mitral leaflets. The anterolateral muscle usually has a double blood supply, from the anterior interventricular and circumflex branches, while the posteromedial muscle often depends on one artery. That is why the posteromedial muscle is the one that ruptures after an inferior infarct.'
       },
-      { label: 'Circumflex branch', ids: ['heart.coronary.circumflex'] }
+      { label: 'Epicardium', ids: ['heart.epicardium'] },
+      { label: 'Subepicardial fat', ids: ['heart.epicardial-fat'] },
+      { label: 'Anterior interventricular artery', ids: ['heart.coronary.lad'] },
+      { label: 'Posterior interventricular artery', ids: ['heart.coronary.posterior-interventricular'] }
     ],
     next: [
       { label: 'Heart chambers', view: 'chambers' },
@@ -405,7 +458,7 @@ export const brainViews: AtlasView[] = [
     label: 'Nervous',
     title: 'Brain',
     text: 'The brain weighs about 1.4 kg and fills the cranial cavity. Its two cerebral hemispheres are covered by a folded sheet of grey matter, the cortex, over a core of white matter, deep nuclei and fluid-filled ventricles. The cerebellum and brainstem sit beneath them at the back, and the cerebral arteries branch over the surface.',
-    camera: { direction: [1, 0.15, 0.25] },
+    camera: { direction: [1, 0.15, 0.25], fill: 0.88 },
     layers: { ...BRAIN_BASE },
     hide: BRAIN_HIDDEN_EYES,
     entries: [
@@ -429,8 +482,10 @@ export const brainViews: AtlasView[] = [
     title: 'Lobes of the brain',
     text: 'Deep sulci divide each hemisphere into lobes: frontal, parietal, temporal and occipital on the outside, and the insula folded away inside the lateral sulcus. Here the temporal lobe is ghosted so the insula shows beneath it. The lobes are regions of anatomy; function maps onto them only roughly.',
     camera: { direction: [1, 0.12, 0.2] },
-    layers: { ...BRAIN_BASE },
-    hide: BRAIN_HIDDEN_EYES,
+    // under the ghosted temporal lobe only the insula and the arteries over it: the white matter,
+    // ventricles and nuclei behind it would wash its colour out
+    layers: { ...BRAIN_BASE, deep: 'off', ventricles: 'off' },
+    hide: [...BRAIN_HIDDEN_EYES, 'brain.l.cerebral-white-matter', 'brain.l.optic-radiation'],
     ghost: ['group:temporal@l'],
     cortex: 'lobe',
     entries: [
@@ -473,7 +528,9 @@ export const brainViews: AtlasView[] = [
     label: 'Brain',
     title: 'Deep brain structures',
     text: 'With the cortex lifted away, leaving only a haze of the brain’s outline, the grey matter buried inside each hemisphere comes into view. The basal nuclei (caudate, putamen and globus pallidus) help start and shape movement, the thalamus relays almost every sensory pathway to the cortex, and the hippocampus and amygdala in the medial temporal lobe serve memory and emotion. The corpus callosum arches over them, joining the two hemispheres.',
-    camera: { direction: [1, 0.32, 0.4], frame: ['group:basal-nuclei', 'group:thalamus', 'group:hippocampus', 'brain.corpus-callosum'], zoom: 0.86 },
+    // fitted to the whole haze (the brain it wraps), so its outline stays clear of the panels and the top bar
+    camera: { direction: [1, 0.32, 0.4], frame: ['layer:cortex', 'group:cerebellum', 'group:brainstem'], fill: 0.8 },
+    ghostStrength: 0.55,
     // a smooth haze of the brain's outline (the arachnoid) instead of every gyrus of the cortex
     layers: { ...BRAIN_BASE, arachnoid: 'ghost', cortex: 'off', 'white-matter': 'off', deep: 'on', ventricles: 'off', arteries: 'off', nerves: 'off' },
     hide: [...BRAIN_HIDDEN_EYES, 'brain.subarachnoid-space', 'group:cerebellum', 'group:hypothalamus', 'brain.l.cerebellar-nuclei', 'brain.r.cerebellar-nuclei', 'brain.l.basal-forebrain', 'brain.r.basal-forebrain'],
@@ -546,7 +603,9 @@ export const brainViews: AtlasView[] = [
     label: 'Brain',
     title: 'Ventricles and CSF',
     text: 'Four connected cavities inside the brain are filled with cerebrospinal fluid. Each lateral ventricle curves through its hemisphere, the interventricular foramina lead to the slit-like third ventricle, and the cerebral aqueduct runs down to the fourth ventricle in front of the cerebellum. Fluid made by the choroid plexus leaves the fourth ventricle for the subarachnoid space around the brain.',
-    camera: { direction: [1, 0.45, 0.6], frame: ['group:ventricles'], zoom: 0.9 },
+    // fitted to the haze of the brain's outline, as in Deep brain, so it stays inside the viewport
+    camera: { direction: [1, 0.45, 0.6], frame: ['layer:cortex', 'group:cerebellum', 'group:brainstem'], fill: 0.84 },
+    ghostStrength: 0.6,
     layers: { ...BRAIN_BASE, arachnoid: 'ghost', cortex: 'off', 'white-matter': 'off', deep: 'ghost', ventricles: 'on', arteries: 'off', nerves: 'off' },
     hide: [...BRAIN_HIDDEN_EYES, 'brain.subarachnoid-space', 'group:cerebellum'],
     tints: { 'brain.arachnoid-mater': '#b4574a' },

@@ -1,5 +1,5 @@
 import { ArrowLeft, ChevronDown, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useAtlas, useAtlasStore } from '~/atlas/context';
 import { listedViews, overviewOf, viewById, type AtlasView } from '~/atlas/views';
 import type { OrganKey } from '~/config/lamina.config';
@@ -32,9 +32,39 @@ function useTrail(organ: OrganKey, motion: ModeDef[]) {
 }
 
 /**
- * The left column: a plain serif list on the backdrop. Views (the curated
- * cutaways), In motion (the physiology modes) and, inside a view, the
- * structures it shows. Groups collapse; the whole column can be hidden.
+ * Whether a scroller has more below its visible part (for the soft fade at its bottom edge).
+ */
+function useMoreBelow<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [more, setMore] = useState(false);
+  const measure = useCallback(() => {
+    const el = ref.current;
+    if (el) setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 4);
+  }, []);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    for (const c of Array.from(el.children)) ro.observe(c);
+    const mo = new MutationObserver(measure);
+    mo.observe(el, { childList: true, subtree: true });
+    el.addEventListener('scroll', measure, { passive: true });
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+      el.removeEventListener('scroll', measure);
+    };
+  }, [measure]);
+  return { ref, more };
+}
+
+/**
+ * The left column: a plain serif list on the backdrop. On the organ overview it lists the
+ * curated views and In motion (the physiology modes); inside a view, the structures that view
+ * shows, then the other views. Groups collapse, a list longer than the column scrolls inside it
+ * under a soft fade, and the whole column can be hidden.
  */
 export function ViewNav({ organ, motion }: { organ: OrganKey; motion: ModeDef[] }) {
   const store = useAtlasStore();
@@ -42,8 +72,12 @@ export function ViewNav({ organ, motion }: { organ: OrganKey; motion: ModeDef[] 
   const { trail, atHome, view, mode, tour } = useTrail(organ, motion);
   const menuView = menuViewOf(organ, view);
   const inView = mode === 'explore' && !tour && view.id !== overviewOf(organ).id;
+  const organName = organ === 'heart' ? 'heart' : 'brain';
+  const views = inView ? listedViews(organ).filter((v) => v.id !== menuView.id) : listedViews(organ);
+  const { ref, more } = useMoreBelow<HTMLElement>();
+  const fade = more ? 'linear-gradient(to bottom, #000 calc(100% - 4.5rem), transparent)' : undefined;
   return (
-    <nav aria-label='Views of the organ' className='lm-scroll-y lm-on-scene flex h-full flex-col pb-6 pl-10 pr-5 pt-1'>
+    <nav ref={ref} aria-label='Views of the organ' className='lm-scroll-y lm-on-scene flex h-full flex-col pb-10 pl-10 pr-5 pt-1' style={{ maskImage: fade, WebkitMaskImage: fade }}>
       <div className='flex min-h-9 items-center gap-3 text-[0.875rem] text-lm-muted'>
         {atHome ? null : (
           <button type='button' onClick={() => goOverview(store)} className='-ml-1 flex items-center gap-1.5 rounded px-1 py-1 hover:text-lm-ink' aria-label={`Back to the ${overviewOf(organ).menu.toLowerCase()} overview`}>
@@ -77,22 +111,23 @@ export function ViewNav({ organ, motion }: { organ: OrganKey; motion: ModeDef[] 
         </Group>
       ) : null}
 
-      <Group title={organ === 'heart' ? 'Views of the heart' : 'Views of the brain'} className={inView ? 'mt-7' : 'mt-6'}>
-        {listedViews(organ).map((v) => (
-          <Item key={v.id} active={mode === 'explore' && !tour && menuView.id === v.id} onClick={() => goView(store, v.id)}>
+      <Group title={inView ? `Other views of the ${organName}` : `Views of the ${organName}`} className={inView ? 'mt-7' : 'mt-6'} key={inView ? 'other' : 'all'}>
+        {views.map((v) => (
+          <Item key={v.id} small={inView} active={mode === 'explore' && !tour && menuView.id === v.id} onClick={() => goView(store, v.id)}>
             {v.menu}
           </Item>
         ))}
       </Group>
 
-      <Group title='In motion' className='mt-7'>
-        {motion.map((m) => (
-          <Item key={m.id} active={mode === m.id && !tour} onClick={() => goMode(store, m.id)}>
-            {m.label}
-          </Item>
-        ))}
-      </Group>
-
+      {inView ? null : (
+        <Group title='In motion' className='mt-7'>
+          {motion.map((m) => (
+            <Item key={m.id} active={mode === m.id && !tour} onClick={() => goMode(store, m.id)}>
+              {m.label}
+            </Item>
+          ))}
+        </Group>
+      )}
     </nav>
   );
 }

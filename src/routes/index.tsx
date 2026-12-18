@@ -77,8 +77,11 @@ function Home() {
 /** what each organ shows on the home page (the outside only) */
 const HEART_LAYERS = ['great-vessels', 'epicardium', 'coronary', 'myocardium'];
 const BRAIN_LAYERS = ['cortex', 'white-matter', 'deep', 'arteries'];
-/** each organ sits in the top of its half, above the title */
-const HOME_INSETS = { desktop: [0, 0] as [number, number], desktopY: [90, 60] as [number, number], mobileTop: 70, mobileBottom: 440 };
+/**
+ * Each organ sits in the top of its half, above the title. On phones the two stand side by side
+ * with room around them, so the turning heart and brain never reach the screen's edges.
+ */
+const HOME_INSETS = { desktop: [0, 0] as [number, number], desktopY: [90, 60] as [number, number], mobileTop: 76, mobileBottom: 440, mobileX: 22 };
 
 function HomeLink({ to, children, quiet }: { to: '/heart' | '/brain' | '/quiz'; children: string; quiet?: boolean }) {
   return (

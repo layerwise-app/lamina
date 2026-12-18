@@ -1,6 +1,8 @@
 import { Link } from '@tanstack/react-router';
+import { Menu } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { LogoMark } from '~/components/Logo';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '~/components/ui/dropdown-menu';
 import { cn } from '~/lib/utils';
 import { PoweredBy } from './PoweredBy';
 import { ThemeToggle } from './ThemeToggle';
@@ -19,7 +21,7 @@ export function SiteHeader({ className }: { className?: string }) {
         <LogoMark size={26} />
         <span className='lm-serif text-[1.5rem] leading-none tracking-[-0.01em]'>Lamina</span>
       </Link>
-      <nav aria-label='Main' className='ml-auto flex items-center gap-0.5 text-[0.875rem] sm:gap-1'>
+      <nav aria-label='Main' className='ml-auto hidden items-center gap-1 text-[0.875rem] sm:flex'>
         {NAV.map((n) => (
           <Link key={n.to} to={n.to} className='rounded px-2 py-1 text-[0.9375rem] text-lm-muted hover:text-lm-ink' activeProps={{ className: 'text-lm-ink', 'aria-current': 'page' }}>
             {n.label}
@@ -27,6 +29,24 @@ export function SiteHeader({ className }: { className?: string }) {
         ))}
         <ThemeToggle />
       </nav>
+      {/* phones: the links in a menu, the theme switch beside it */}
+      <div className='ml-auto flex items-center gap-1 sm:hidden'>
+        <ThemeToggle className='flex size-10 items-center justify-center rounded-full text-lm-muted hover:text-lm-ink' />
+        <DropdownMenu>
+          <DropdownMenuTrigger className='flex size-10 items-center justify-center rounded-full text-lm-muted hover:text-lm-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lm-accent/60' aria-label='Menu'>
+            <Menu className='size-5' aria-hidden />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align='end' sideOffset={6} className='min-w-44'>
+            {NAV.map((n) => (
+              <DropdownMenuItem key={n.to} asChild>
+                <Link to={n.to} className='text-[0.9375rem]' activeProps={{ 'aria-current': 'page', className: 'font-medium' }}>
+                  {n.label}
+                </Link>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
     </header>
   );
 }

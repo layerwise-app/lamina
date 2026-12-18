@@ -464,6 +464,37 @@ pv_v['cuspAngles'] = dict(pv_angles)
 log('valves rebuilt: mitral', len(leaflets) - 3, 'tricuspid 3, aortic', len(cusps), 'pulmonary', len(pv_cusps))
 
 # ---------------------------------------------------------------------------
+# Trabeculae carneae: an interlacing meshwork of muscle ridges on the inner wall
+# of both ventricles, tallest towards the apex and fading out below the valves.
+# Carved out of the cavity fields, so the myocardium and its lining follow them.
+# ---------------------------------------------------------------------------
+
+def trabeculate(key, apex, axis, base_c, h_apex, h_base, cell, half_w, seed):
+    near = np.where((D[key] > -(h_apex + 1.0)) & (D[key] < 1.2))
+    if not len(near[0]):
+        return
+    gx, gy, gz = grid.point_coords()
+    P = np.stack([gx[near[0]], gy[near[1]], gz[near[2]]], axis=1)
+    q = P - apex
+    a = q @ axis
+    L = float((base_c - apex) @ axis)
+    t = np.clip(a / L, 0, 1)
+    e1, e2 = plane_basis(axis)
+    # cells stretched along the long axis: the ridges run mostly from apex to base, cross-linked
+    f1, f2 = worley3(np.stack([q @ e1, q @ e2, a * 0.42], axis=1), cell, seed=seed)
+    ridge = (f2 - f1) * 0.5 - half_w
+    h = h_apex + (h_base - h_apex) * np.clip((t - 0.15) / 0.65, 0, 1)
+    h = np.where(t > 0.86, 0.0, h)
+    d = D[key][near]
+    T = np.maximum(-(d + h), ridge)
+    D[key][near] = np.maximum(d, -T).astype(np.float32)
+
+
+trabeculate('lv', lv_apex_cav, lv_axis, valves['mitral']['center'], 3.4, 0.5, 6.5, 1.05, 21)
+trabeculate('rv', rv_apex_cav, rv_axis, valves['tricuspid']['center'], 2.4, 0.6, 5.5, 0.9, 23)
+log('trabeculae carved')
+
+# ---------------------------------------------------------------------------
 # Ventricular myocardium
 # ---------------------------------------------------------------------------
 
@@ -558,17 +589,17 @@ del J_av, J_iv
 Hs = blur(H, 2, passes=2)
 # the grooves fill level with the walls on either side, then a soft pad stands a little proud
 fill = np.maximum(closing(grid, H, 6.0), -(H + 0.4))
-F_av = smax(np.minimum(fill, Hs - 2.2), R_av, 1.5)
-F_iv = smax(np.minimum(fill, Hs - (0.3 + 1.5 * fade)), R_iv, 1.5)
+F_av = smax(np.minimum(fill, Hs - 1.3), R_av, 1.5)
+F_iv = smax(np.minimum(fill, Hs - (0.2 + 0.9 * fade)), R_iv, 1.5)
 # the coronary vessels in the grooves run in the fat; their branches over the free walls do not
 av_ids = ['heart.coronary.left-main', 'heart.coronary.rca', 'heart.coronary.circumflex', 'heart.coronary-sinus']
 iv_ids = ['heart.coronary.posterior-interventricular', 'heart.vein.great-cardiac', 'heart.vein.middle-cardiac']
 D_av = np.maximum(grid.sdf(*join_arrays([S(m) for m in av_ids])), 0)
-band = smax(D_av - (2.6 + 2.4 * taper), Hs - (1.2 + 1.4 * taper), 1.2)
+band = smax(D_av - (2.4 + 2.2 * taper), Hs - (0.8 + 0.8 * taper), 1.2)
 F_cor = smax(band, np.minimum(R_av, R_iv) - 2.5, 1.5)
 # Posterior groove, thinning towards the apex.
 D_iv = np.maximum(grid.sdf(*join_arrays([S(m) for m in iv_ids])), 0)
-F_ivs = smax(D_iv - (1.5 + 3.0 * fade), np.minimum(fill, Hs - (1.0 + 1.8 * fade)), 1.0)
+F_ivs = smax(D_iv - (1.5 + 2.6 * fade), np.minimum(fill, Hs - (0.6 + 1.1 * fade)), 1.0)
 F_ivs = smax(F_ivs, 1.0 - 6.0 * fade, 1.0)
 # The LAD descends almost perpendicular to this model's LV axis. Taper
 # along its own descent instead. Follow the widest lumen at each height
@@ -583,14 +614,14 @@ lad_fade = np.clip(((ax_z - z0) / (z1 - z0) - 0.24) / 0.50, 0, 1).astype(np.floa
 sx, sy = [np.interp(ax_z, spine[:, 2], a) for a in spine[:, :2].T]
 radial = np.hypot(ax_x[:, None, None] - sx, ax_y[None, :, None] - sy).astype(np.float32)
 radial = np.hypot(radial, np.maximum(ax_z - z1, 0).astype(np.float32))
-pad = smax(radial - (3.6 + 3.6 * lad_fade), Hs - (1.2 + 1.6 * lad_fade), 1.6)
+pad = smax(radial - (3.4 + 3.2 * lad_fade), Hs - (0.8 + 1.0 * lad_fade), 1.6)
 F_ivs = np.minimum(F_ivs, smax(pad, 1.0 - 6.0 * lad_fade, 1.0))
 D_iv = np.minimum(D_iv, np.maximum(D_lad, 0))
 del D_lad, radial, pad
 del band, R_av, R_iv, fill
 # the acute margin: a narrow, thin strip along the right marginal vessels, gone towards the apex
 D_rm = np.maximum(grid.sdf(*join_arrays([S(m) for m in ('heart.coronary.right-marginal', 'heart.vein.right-marginal') if m in src])), 0)
-F_rm = smax(D_rm - (1.6 + 1.4 * fade), Hs - (0.5 + 0.9 * fade), 1.0)
+F_rm = smax(D_rm - (1.6 + 1.4 * fade), Hs - (0.3 + 0.6 * fade), 1.0)
 F_rm = smax(F_rm, 1.5 - 9.0 * fade, 1.0)
 del D_rm, taper, fade
 F_fat = union(F_av, F_iv, F_cor, F_ivs, F_rm)
@@ -617,7 +648,7 @@ Pn = np.stack([ax_x[near[0]], ax_y[near[1]], ax_z[near[2]]], axis=1)
 f1, f2 = worley3(Pn, 7.0, seed=11)
 crease = np.clip((f2 - f1) / 2.4, 0, 1)
 crease = 1.0 - crease * crease * (3.0 - 2.0 * crease)
-F_fat[near] += (0.12 * crease + 0.025 * (f1 / 7.0)).astype(np.float32)
+F_fat[near] += (0.07 * crease + 0.02 * (f1 / 7.0)).astype(np.float32)
 del near, Pn, f1, f2, crease
 E = blur(union(H, F_fat, D['cor'] - 0.15), 3, passes=2)
 EPI = 1.0
@@ -666,8 +697,8 @@ def field_mesh(mid, F, target, smooth=2, min_faces=60):
     return add_mesh(mid, V, T, target)
 
 
-field_mesh('heart.lv.myocardium', F_lvw, 60000)
-field_mesh('heart.rv.myocardium', F_rvw, 40000)
+field_mesh('heart.lv.myocardium', F_lvw, 90000)
+field_mesh('heart.rv.myocardium', F_rvw, 60000)
 field_mesh('heart.septum.muscular', F_sep, 26000)
 field_mesh('heart.la.wall', F_law, 30000)
 field_mesh('heart.ra.wall', F_raw, 30000)
@@ -839,8 +870,14 @@ sa_pts = resample_polyline(catmull_rom(sa_ctrl, 10), 0.8)
 sa_pts = smooth_polyline(project_to_surface(bvh_raw, sa_pts, -1.0), 3)
 sa_nrm = np.array([np.array(bvh_raw.find_nearest(Vector(p))[1]) for p in sa_pts])
 s_sa = np.linspace(0, 1, len(sa_pts))
-sa_mesh = flat_tube(sa_pts, sa_nrm, 0.35 + 2.4 * np.sin(np.pi * s_sa ** 0.8) ** 0.9, 0.3 + 0.8 * np.sin(np.pi * s_sa) ** 0.6)
-landmarks['saNode'] = sa_pts[len(sa_pts) // 4]
+# an oval body at the junction of the superior vena cava and the right atrium, its long axis
+# along the crista terminalis (the node is 1-2 cm long and a few millimetres wide)
+k_sa = len(sa_pts) // 3
+sa_c = sa_pts[k_sa]
+sa_n = unit(sa_nrm[k_sa])
+sa_dir = unit(perp(sa_pts[min(k_sa + 3, len(sa_pts) - 1)] - sa_pts[max(k_sa - 3, 0)], sa_n))
+sa_mesh = ellipsoid(sa_c, np.array([np.cross(sa_n, sa_dir), sa_n, sa_dir]), [2.1, 1.2, 5.2])
+landmarks['saNode'] = sa_c
 
 # Coronary sinus ostium: CS vertex nearest the RA cavity
 Vcs = S('heart.coronary-sinus')[0]
@@ -853,7 +890,7 @@ av_c = cs_ost + 0.72 * (sept_ant - cs_ost)
 av_c = project_to_surface(bvh_ra, [av_c], 1.0)[0]
 av_n = unit(np.array(bvh_ra.find_nearest(Vector(av_c))[1]))
 av_dir = unit(perp(sept_ant - cs_ost, av_n))
-av_mesh = ellipsoid(av_c, np.array([np.cross(av_n, av_dir), av_n, av_dir]), [2.2, 1.0, 3.3])
+av_mesh = ellipsoid(av_c, np.array([np.cross(av_n, av_dir), av_n, av_dir]), [2.6, 1.3, 4.0])
 landmarks['avNode'] = av_c
 landmarks['csOstium'] = cs_ost
 
@@ -901,7 +938,7 @@ mb_pts = resample_polyline(catmull_rom([mb_sept, (mb_sept + rv_pa_base) / 2 + rv
 mb_mesh = tube(mb_pts, np.concatenate([np.linspace(3.2, 2.2, len(mb_pts) // 2), np.linspace(2.2, 2.8, len(mb_pts) - len(mb_pts) // 2)]), sides=14)
 rbb_a = surface_path(bvh_rv, [crest, (crest + mb_sept) / 2 + lv_sep_dir * 5.0, mb_sept], 1.0)
 rbb_pts = smooth_polyline(np.vstack([rbb_a, mb_pts[1:]]), 2)
-rbb_mesh = tube(rbb_pts, np.linspace(0.7, 0.5, len(rbb_pts)), sides=8)
+rbb_mesh = tube(rbb_pts, np.linspace(0.85, 0.6, len(rbb_pts)), sides=10)
 landmarks['moderatorBand'] = mb_pts[len(mb_pts) // 2]
 
 # Purkinje network: a branching tree of fine fibres grown under the endocardium of
@@ -909,7 +946,7 @@ landmarks['moderatorBand'] = mb_pts[len(mb_pts) // 2]
 rng = np.random.default_rng(7)
 
 
-def attractors(Vcav, axis, base_c, apex, avoid, spacing=4.0, top=0.82):
+def attractors(Vcav, axis, base_c, apex, avoid, spacing=3.0, top=0.82):
     h = (Vcav - apex) @ axis
     L = (base_c - apex) @ axis
     cand = Vcav[h < top * L]
@@ -1021,6 +1058,9 @@ for mid, o in objects.items():
             radial[:, 2] = 0
             radial /= np.maximum(np.linalg.norm(radial, axis=1, keepdims=True), 1e-6)
             set_point_attribute(o, '_FIBER', np.cross([0, 0, 1.0], radial))
+    if mid == 'heart.epicardial-fat':
+        # how far the fat stands out from the heart wall (mm): thin at its edges, where it fades into the muscle
+        set_point_attribute(o, '_FATH', np.clip(grid.sample(H, V), 0, 8))
     if mid.startswith(('heart.coronary', 'heart.vein', 'heart.coronary-sinus')):
         ref = valves['aortic']['center'] if mid.startswith('heart.coronary.') else landmarks['csOstium']
         set_point_attribute(o, '_PATH', np.linalg.norm(V - ref, axis=1))

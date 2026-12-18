@@ -96,25 +96,35 @@ overview (Back and the breadcrumb return to it). Each `AtlasView` sets:
   sentences) for the list and the card, and 1 or 2 `next` links to another
   view or to a mode (`{ label, view }` or `{ label, mode }`).
 - `camera`: a `direction`, or `face: true` to look square-on at the cut with
-  `up` at the top of the screen. `frame` fits chosen structures instead of
-  everything shown; `zoom`, `shift` and `tilt` adjust it.
+  `up` at the top of the screen (`septum` stands the interventricular septum
+  upright). `frame` fits chosen structures instead of everything shown;
+  `fill` (share of the free height, 0.72 by default), `zoom`, `shift` and
+  `tilt` adjust it.
 - `cut`: a plane from the model manifest (`meta.planes`), with `flip`, a
-  `slab` depth and an `offset`, all relative to the organ's size. `planes`
-  instead offers a small picker of `config.planes` (Imaging planes,
-  Sections).
+  `slab` depth and an `offset`, all relative to the organ's size. A `trim` is
+  a second plane across it (another manifest plane, or square to the cut
+  `along` an anatomical direction from the crux of the heart), used to level
+  the atrial roofs above the four-chamber cut. Both faces of a slab or a trim
+  get section caps. `planes` instead offers a small picker of
+  `config.planes` (Imaging planes, Sections).
 - `layers`, and `hide`, `ghost`, `show`, `highlight` and `unclipped` for
-  single structures; `tints` for soft natural colours that tell neighbours
-  apart (they are lit, so pick them a stop or two darker than the colour you
-  want to see); `labels` pinned to valves or landmarks; `valvesClosed`,
-  `glowConduction` and `cortex` colouring.
+  single structures; `sectionOnly` for structures seen only as their cut
+  faces (the coronary vessels in the Ventricular wall slab); `ontoCut` for
+  uncut structures moved back onto the cut as in a schematic (the sinuatrial
+  node in Electrical system); `tints` for soft natural colours that tell
+  neighbours apart (they are lit, so pick them a stop or two darker than the
+  colour you want to see); `labels` pinned to valves or landmarks;
+  `valvesClosed`, `glowConduction` (the conduction system glows, the tissue
+  around it dims), `ghostStrength` and `cortex` colouring.
 - `entries`: the structures listed while the view is open. Clicking one
   highlights it, frames it and opens its card. Give an entry its own `text`
   (2–4 sentences), or leave it out to use the description of its one
   structure (or of a left/right pair).
 
 Structures are referenced by mesh ID, by `group:<id>` (a group in
-`src/data/<organ>/structures.ts`, with its child groups) or by
-`group:<id>@l` / `@r` (one side). `hidden: true` keeps a view out of the list
+`src/data/<organ>/structures.ts`, with its child groups), by
+`group:<id>@l` / `@r` (one side) or by `layer:<id>` (every structure of a
+layer). `hidden: true` keeps a view out of the list
 so that only a `next` link reaches it, like *Coronary vessels from behind*.
 
 Moving between views animates the camera and the cut together over about a
@@ -127,8 +137,11 @@ label, link and text length.
 - The top bar holds the logo, Heart and Brain, search (⌘K), the Advanced
   drawer, help, full screen and a ⋯ menu (tours, quiz, copy link, theme,
   about, credits).
-- The left column lists the open view's structures, the views and the modes,
-  under collapsible small-caps headers. It can be hidden.
+- The left column, under collapsible small-caps headers: on an organ's
+  overview, its views and the modes (In motion); in any other view, that
+  view's structures first, then the organ's other views. It fits a 1440×900
+  window; a list that is still too long scrolls inside the column, fading
+  out at the bottom edge. It can be hidden.
 - The right column is the card: a view, a structure, a mode's controls and
   charts, or a tour step. It closes with ×.
 - Bottom right: zoom, recentre and a scale bar that follows the zoom. A
@@ -137,7 +150,10 @@ label, link and text length.
   and per-layer toggles, the section picker, the cortex colouring, isolate,
   and the full structure tree with its filter.
 - Below 1024 px the views become a horizontal scroller under the top bar and
-  the card becomes a bottom sheet that starts collapsed to its title.
+  the card becomes a bottom sheet that starts collapsed to its title. On the
+  home and text pages, phones get the site links in a menu beside the theme
+  switch, and the home page's heart and brain stand side by side, sized to
+  stay clear of the screen's edges as they turn.
 - Keys: `⌘K` or `/` search, `←` `→` views, `↑` `↓` structures in the view,
   `1` overview, `2`–`4` modes, `[` `]` peel, `P` plane, `A` Advanced,
   `I` isolate, `F` focus, `R` recentre, `Space` play, `T` theme, `?` help,
@@ -238,7 +254,8 @@ node pipeline/icons.mjs        # favicons and app icons from public/logo.svg
   `pipeline/blender/heart_parts.py`.
 - The Blender scripts also bake the runtime data: chamber-cavity distances for
   the wall motion, fibre directions, activation coordinates, coronary path
-  lengths, valve open/closed shape keys, flow centrelines, section planes
+  lengths, the thickness of the epicardial fat (`_FATH`, so its edges fade into
+  the muscle), valve open/closed shape keys, flow centrelines, section planes
   (including the plane of the cardiac base) and, for every cortex patch, its
   sulcal depth and nearest neighbouring gyrus (`_CTX`), which drive the sulcal
   shading and the arterial border-zone hatch.
@@ -257,7 +274,7 @@ node pipeline/icons.mjs        # favicons and app icons from public/logo.svg
   at a time, outer layers first.
 - **Budget**: every file must be under 20 MB and all models together under
   60 MB (`config.assets.budget`). Both the pipeline and the tests enforce it.
-  At present the models total about 19.4 MB.
+  At present the models total about 20.4 MB.
 
 ### Replacing a model
 
@@ -277,11 +294,18 @@ colour or tissue change needs only this step, not a rebuild.
 ## Rendering notes
 
 - Tissues use natural colours: red-brown myocardium, pale pinkish-tan aorta
-  and pulmonary trunk, dusky plum veins, soft yellow epicardial fat and
-  pink-beige cortex with fine surface vessels. Each is a TSL node material
-  with triplanar detail normals (muscle fibres, fat lobules, cortical
-  wrinkle), a wet clearcoat highlight, a wrap and rim term for soft
-  translucency, and subsurface colour. Ambient occlusion is GTAO on WebGPU
+  and pulmonary trunk with faint vasa vasorum, dusky plum veins, thin pale
+  yellow epicardial fat that fades into the muscle at its edges, pale
+  pink-tan leaflets with cream chordae, and pink-beige cortex with fine
+  surface vessels. Broad and small patches of lighter and darker tissue keep
+  the muscle and cortex from looking evenly smooth. Each is a TSL node
+  material with triplanar detail normals (muscle fibres, fat lobules,
+  cortical wrinkle), a wet clearcoat highlight, a wrap and rim term for soft
+  translucency, and subsurface colour. The ventricles are lined with
+  trabeculae carneae, built into the cavity walls in Blender.
+- In Electrical system the conduction structures glow from within, with an
+  additive halo shell around each, and a fine Purkinje network is drawn on
+  the ventricular endocardium while the rest of the heart dims. Ambient occlusion is GTAO on WebGPU
   and SSAO on WebGL 2, in the TSL post-processing chain.
 - Lighting is a warm key, a soft fill and a warm rim (`LIGHTS` in
   `src/viewer/materials.ts`) in a warm studio environment, with ACES Filmic
@@ -293,8 +317,11 @@ colour or tissue change needs only this step, not a rebuild.
   read as cavities. Cut faces show tissue: myocardium with its fibre streaks
   and wall thickness, cortex as a grey ribbon around white matter.
 - Views and modes fit what is shown, solid or ghosted (on the kept side of a
-  cut, without hidden structures), to about 72% of the free viewport height,
-  centred between the side columns.
+  cut, without hidden structures), to about 72% of the free viewport height
+  (about 80% for the organ overviews), centred between the side columns.
+- Ghosted cortex that carries a colour (a lobe in Lobes) keeps a veil of it,
+  so it still reads while what lies beneath shows through. A section plane's
+  frame shows only while the plane is being moved.
 
 - WebGPU is used where available, and WebGL 2 otherwise (`?renderer=webgl`
   forces it). The two look the same apart from particle counts and the
@@ -303,7 +330,9 @@ colour or tissue change needs only this step, not a rebuild.
   compute shaders. WebGL 2 runs them through transform feedback.
 - Section caps use the stencil buffer, one group per layer and tissue, drawn
   from the outermost inwards. This keeps nested structures (cortex around
-  white matter, nuclei, ventricles) clean.
+  white matter, nuclei, ventricles) clean. A second cut (a slab's back face or
+  a trim) has its own cap set after a full-screen stencil clear, and each
+  cap stops where the other cut begins.
 - Rendering pauses when the tab is hidden, and the resolution adapts to keep
   the frame rate up. With reduced motion, idle rotation stops and transitions
   become fades.

@@ -15,6 +15,8 @@ export interface CanvasInsets {
   desktopY?: [number, number];
   mobileTop: number;
   mobileBottom: number;
+  /** left and right on phones (default none) */
+  mobileX?: number;
 }
 
 /**
@@ -116,7 +118,7 @@ export function ViewerCanvas({
           const ins = insetsRef.current;
           if (!viewer || !ins) return;
           if (mq.matches) viewer.engine.setInsets(ins.desktop[0], ins.desktop[1], ins.desktopY?.[1] ?? 0, ins.desktopY?.[0] ?? 0);
-          else viewer.engine.setInsets(0, 0, ins.mobileBottom, ins.mobileTop);
+          else viewer.engine.setInsets(ins.mobileX ?? 0, ins.mobileX ?? 0, ins.mobileBottom, ins.mobileTop);
         };
         applyInsets();
         mq.addEventListener('change', applyInsets);
@@ -179,7 +181,7 @@ export function ViewerCanvas({
   }, [organ, attempt]);
 
   const insetListeners = useRef<(() => void) | null>(null);
-  const insetKey = insets ? [...insets.desktop, ...(insets.desktopY ?? []), insets.mobileTop, insets.mobileBottom].join(',') : '';
+  const insetKey = insets ? [...insets.desktop, ...(insets.desktopY ?? []), insets.mobileTop, insets.mobileBottom, insets.mobileX ?? 0].join(',') : '';
   useEffect(() => {
     insetListeners.current?.();
   }, [insetKey]);

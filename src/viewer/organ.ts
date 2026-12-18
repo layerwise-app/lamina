@@ -8,7 +8,13 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { MeshBVH } from 'three-mesh-bvh';
 import { config, type OrganKey } from '~/config/lamina.config';
 import type { Structure } from '~/data/types';
-import { bakeMorphTargets, capPlaneMaterial, capStencilMaterial, capsTissue, defaultObjectState, tissueMaterial, type ObjectState } from './materials';
+import { bakeMorphTargets, capPlaneMaterial, capStencilMaterial, capsTissue, conductionHaloMaterial, defaultObjectState, stencilClearMaterial, tissueMaterial, type CapPlane, type ObjectState } from './materials';
+
+/** A cut as a plane: the side its normal points to is removed. */
+export interface CutPlane {
+  normal: THREE.Vector3;
+  point: THREE.Vector3;
+}
 
 export interface LayerManifest {
   id: string;
@@ -124,6 +130,7 @@ export class OrganModel {
       bakeMorphTargets(mesh.geometry);
       mesh.material = this.materialFor(s.tissue, 'solid', mesh);
       this.addCap(mesh, layer, s.tissue);
+      if (s.tissue === 'conduction') this.addHalo(mesh, id);
       // rest pose is diastole: atrioventricular leaflets and their chordae open (the heart driver takes over when beating)
       if (this.organ === 'heart' && mesh.morphTargetInfluences?.length && /^heart\.(mitral|tricuspid|chordae)\./.test(id)) mesh.morphTargetInfluences[0] = 1;
       mesh.frustumCulled = true;
@@ -138,13 +145,32 @@ export class OrganModel {
     this.updateBounds();
   }
 
+  /** Glow shells of the conduction structures (shown while the Electrical system view lights them). */
+  readonly halos: THREE.Mesh[] = [];
+
+  private addHalo(mesh: THREE.Mesh, id: string) {
+    // nodes get a wide glow, the bundles a clear one, the fine Purkinje strands a thin one
+    const width = /(sa|av)-node$/.test(id) ? 0.0016 : id.endsWith('purkinje') ? 0.0006 : 0.0011;
+    const beating = !!mesh.geometry.getAttribute('_dcav');
+    const halo = new THREE.Mesh(mesh.geometry, conductionHaloMaterial(beating, width));
+    halo.name = `halo:${id}`;
+    // shares its structure's state, so it follows the same cut
+    halo.userData.lw = mesh.userData.lw;
+    halo.raycast = () => {};
+    halo.renderOrder = 6;
+    halo.visible = false;
+    mesh.add(halo);
+    this.halos.push(halo);
+  }
+
   materialFor(tissue: string, variant: 'solid' | 'ghost', mesh: THREE.Mesh) {
     const morph = !!mesh.geometry.getAttribute('_open');
     const beating = this.organ === 'heart' && !!mesh.geometry.getAttribute('_dcav');
     const electrical = this.organ === 'heart' && !!mesh.geometry.getAttribute('_elec');
     const perfusion = this.organ === 'heart' && !!mesh.geometry.getAttribute('_path') && String(mesh.userData.id ?? mesh.name).startsWith('heart.coronary.');
     const cortex = this.organ === 'brain' && !!mesh.geometry.getAttribute('_ctx');
-    return tissueMaterial(tissue, variant, { beating, electrical, perfusion, cortex, morph });
+    const fatEdge = tissue === 'fat' && !!mesh.geometry.getAttribute('_fath');
+    return tissueMaterial(tissue, variant, { beating, electrical, perfusion, cortex, morph, fatEdge });
   }
 
   /* ---------------------------------------------------------------- */
@@ -152,63 +178,81 @@ export class OrganModel {
   /* ---------------------------------------------------------------- */
 
   /**
-   * One cap group per (layer, tissue): an invisible stencil pass over each
-   * structure, then a plane in the tissue's colour drawn where the stencil
-   * says the cut lies inside it. Groups draw outer layer first, so nested
-   * structures (white matter in cortex, nuclei in white matter) cap cleanly.
+   * One cap group per (layer, tissue) and cut: an invisible stencil pass over
+   * each structure, then a plane in the tissue's colour drawn where the
+   * stencil says the cut lies inside it. Groups draw outer layer first, so
+   * nested structures (white matter in cortex, nuclei in white matter) cap
+   * cleanly. The second cut (a slab's back face or a trim) has its own set,
+   * drawn after the first behind a full-screen stencil clear.
    */
-  private capGroups = new Map<string, { plane: THREE.Mesh; clones: THREE.Mesh[] }>();
+  private capGroups = new Map<string, { which: CapPlane; plane: THREE.Mesh; clones: THREE.Mesh[] }>();
+  private stencilClear: THREE.Mesh | null = null;
 
   private addCap(mesh: THREE.Mesh, layer: string, tissue: string) {
     if (!capsTissue(tissue)) return;
     const layerIdx = Math.max(0, config.layers[this.organ].findIndex((l) => l.id === layer));
-    const key = `${layer}|${tissue}`;
-    let group = this.capGroups.get(key);
-    if (!group) {
-      const inLayer = [...this.capGroups.keys()].filter((k) => k.startsWith(`${layer}|`)).length;
-      const base = 1000 + layerIdx * 40 + Math.min(inLayer, 19) * 2;
-      const plane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), capPlaneMaterial(tissue));
-      plane.name = `cap:${key}`;
-      plane.renderOrder = base + 1;
-      plane.visible = false;
-      plane.frustumCulled = false;
-      plane.userData.base = base;
-      plane.raycast = () => {};
-      this.root.add(plane);
-      group = { plane, clones: [] };
-      this.capGroups.set(key, group);
+    if (!this.stencilClear) {
+      this.stencilClear = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), stencilClearMaterial());
+      this.stencilClear.name = 'cap:stencil-clear';
+      this.stencilClear.renderOrder = 2999;
+      this.stencilClear.frustumCulled = false;
+      this.stencilClear.visible = false;
+      this.stencilClear.raycast = () => {};
+      this.root.add(this.stencilClear);
     }
-    const clone = new THREE.Mesh(mesh.geometry, capStencilMaterial(!!mesh.geometry.getAttribute('_dcav') && this.organ === 'heart', !!mesh.geometry.getAttribute('_open')));
-    clone.name = `stencil:${mesh.name}`;
-    clone.renderOrder = group.plane.userData.base as number;
-    clone.userData.lw = mesh.userData.lw;
-    // share the open/closed weight, so the stencil follows the leaflets as they open and close
-    if (mesh.morphTargetInfluences) clone.morphTargetInfluences = mesh.morphTargetInfluences;
-    clone.raycast = () => {};
-    clone.visible = false;
-    mesh.add(clone);
-    group.clones.push(clone);
+    for (const which of ['a', 'b'] as const) {
+      const key = `${which}|${layer}|${tissue}`;
+      let group = this.capGroups.get(key);
+      if (!group) {
+        const inLayer = [...this.capGroups.keys()].filter((k) => k.startsWith(`${which}|${layer}|`)).length;
+        const base = (which === 'a' ? 1000 : 3000) + layerIdx * 40 + Math.min(inLayer, 19) * 2;
+        const plane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), capPlaneMaterial(tissue, which));
+        plane.name = `cap:${key}`;
+        plane.renderOrder = base + 1;
+        plane.visible = false;
+        plane.frustumCulled = false;
+        plane.userData.base = base;
+        plane.raycast = () => {};
+        this.root.add(plane);
+        group = { which, plane, clones: [] };
+        this.capGroups.set(key, group);
+      }
+      const clone = new THREE.Mesh(mesh.geometry, capStencilMaterial(!!mesh.geometry.getAttribute('_dcav') && this.organ === 'heart', !!mesh.geometry.getAttribute('_open'), which));
+      clone.name = `stencil-${which}:${mesh.name}`;
+      clone.renderOrder = group.plane.userData.base as number;
+      clone.userData.lw = mesh.userData.lw;
+      // share the open/closed weight, so the stencil follows the leaflets as they open and close
+      if (mesh.morphTargetInfluences) clone.morphTargetInfluences = mesh.morphTargetInfluences;
+      clone.raycast = () => {};
+      clone.visible = false;
+      mesh.add(clone);
+      group.clones.push(clone);
+    }
   }
 
   /**
-   * Place the cap planes on the section plane (or hide them) and show stencil
-   * passes only for structures drawn solid (not ghosted, hidden or dissolving).
+   * Place the cap planes on the cuts (or hide them) and show stencil passes
+   * only for structures drawn solid (not ghosted, hidden or dissolving).
    */
-  syncCaps(plane: { normal: THREE.Vector3; point: THREE.Vector3 } | null) {
-    const planeD = plane ? plane.normal.dot(plane.point) : 0;
+  syncCaps(a: CutPlane | null, b: CutPlane | null = null) {
+    let anyB = false;
     for (const g of this.capGroups.values()) {
+      const plane = g.which === 'a' ? a : b;
+      const planeD = plane ? plane.normal.dot(plane.point) : 0;
       let any = false;
       for (const c of g.clones) {
         const parent = c.parent as THREE.Mesh | null;
         const lw = c.userData.lw as ObjectState;
         // only a structure the plane passes through can put a cap on it (one wholly behind the
-        // plane crosses a ray behind the cap twice): skipping the rest saves most of the passes
-        const crosses = !!plane && !!parent && this.crossesPlane(parent, plane.normal, planeD);
+        // plane crosses a ray behind the cap twice): skipping the rest saves most of the passes;
+        // structures exempt from the cut get none
+        const crosses = !!plane && !!parent && lw.clip > 0 && this.crossesPlane(parent, plane.normal, planeD);
         const on = crosses && parent!.visible && parent!.userData.state !== 'ghost' && lw.dissolve < 0.5;
         c.visible = on;
         any ||= on;
       }
       g.plane.visible = !!plane && any;
+      if (g.which === 'b') anyB ||= g.plane.visible;
       if (plane && any) {
         const r = this.bounds.radius * 3;
         const c = this.bounds.center.clone();
@@ -219,6 +263,7 @@ export class OrganModel {
         g.plane.updateMatrixWorld();
       }
     }
+    if (this.stencilClear) this.stencilClear.visible = anyB;
   }
 
   private worldSpheres = new WeakMap<THREE.Object3D, THREE.Sphere>();
