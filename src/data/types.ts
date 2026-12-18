@@ -14,6 +14,8 @@ export type Tissue =
   | 'atrial-wall'
   | 'fat'
   | 'artery'
+  /** wall of the aorta and its arch branches: pale, thick and elastic */
+  | 'great-artery'
   | 'vein'
   | 'pulmonary-artery'
   | 'pulmonary-vein'

@@ -5,7 +5,8 @@
  *   pipeline/.work/<organ>/raw/<layer>.glb  ->  public/models/<organ>/<layer>.glb
  *   pipeline/.work/<organ>/meta.json        ->  public/models/<organ>/manifest.json
  *
- * Geometry: weld + dedup, positions quantized to 14 bits and normals to 10 bits
+ * Geometry: weld + dedup, coarse small meshes subdivided onto their normals
+ * (smoothSilhouettes), positions quantized to 14 bits and normals to 10 bits
  * on one grid per organ (so neighbouring meshes stay watertight), then
  * EXT_meshopt_compression. Custom baked attributes (_DCAV, _FIBER, _ELEC,
  * _PATH, _CTX) stay float so the shaders read millimetres and angles directly.
@@ -90,6 +91,160 @@ function outwardWinding(flipped) {
   };
 }
 
+/**
+ * Smooth silhouettes: small meshes with long edges relative to their size
+ * (papillary muscles, blood pools, small nuclei) read as faceted in close
+ * views. Each such primitive is split 1:4 (twice when very coarse), new edge
+ * vertices pushed onto the surface the vertex normals imply (Phong
+ * tessellation). Positions are shared by position, so hard edges split by
+ * normal do not crack; other attributes are interpolated, and integer-valued
+ * components (region and territory indices) are copied from an endpoint.
+ * Meshes with morph targets (leaflets, chordae) and the cortical gyri, which
+ * tile the surface edge to edge, are left alone.
+ */
+function smoothSilhouettes(smoothed) {
+  const ALPHA = 0.6;
+  return (doc) => {
+    for (const node of doc.getRoot().listNodes()) {
+      const mesh = node.getMesh();
+      if (!mesh) continue;
+      for (const prim of mesh.listPrimitives()) {
+        // leaflets morph; cortical gyri tile the surface edge to edge (and are fine enough already)
+        if (prim.listTargets().length || prim.getMode() !== 4 || prim.getAttribute('_CTX')) continue;
+        const pos = prim.getAttribute('POSITION');
+        const nor = prim.getAttribute('NORMAL');
+        const idx = prim.getIndices();
+        if (!pos || !nor || !idx) continue;
+        const coarse = coarseness(pos.getArray(), idx.getArray());
+        const tris = idx.getCount() / 3;
+        if (coarse < 0.025 || tris > 20000) continue;
+        const levels = coarse > 0.08 && tris < 2000 ? 2 : 1;
+        for (let l = 0; l < levels; l++) subdivide(doc, prim, ALPHA);
+        smoothed.push(`${node.getName()} ×${4 ** levels}`);
+      }
+    }
+  };
+}
+
+/** mean edge length over the bounding-box diagonal */
+function coarseness(P, I) {
+  const mn = [Infinity, Infinity, Infinity];
+  const mx = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < P.length; i += 3) {
+    for (let k = 0; k < 3; k++) {
+      mn[k] = Math.min(mn[k], P[i + k]);
+      mx[k] = Math.max(mx[k], P[i + k]);
+    }
+  }
+  const D = Math.hypot(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]) || 1;
+  let L = 0;
+  for (let i = 0; i < I.length; i += 3) {
+    const a = I[i] * 3;
+    const b = I[i + 1] * 3;
+    L += Math.hypot(P[a] - P[b], P[a + 1] - P[b + 1], P[a + 2] - P[b + 2]);
+  }
+  return L / (I.length / 3) / D;
+}
+
+function subdivide(doc, prim, alpha) {
+  const names = prim.listSemantics();
+  const acc = Object.fromEntries(names.map((n) => [n, prim.getAttribute(n)]));
+  const arr = Object.fromEntries(names.map((n) => [n, Array.from(acc[n].getArray())]));
+  const size = Object.fromEntries(names.map((n) => [n, acc[n].getElementSize()]));
+  const P = arr.POSITION;
+  const N = arr.NORMAL;
+  const I = prim.getIndices().getArray();
+  const nv = P.length / 3;
+  // one id per distinct position, with the mean normal there (for crack-free projection)
+  const pid = new Int32Array(nv);
+  const byKey = new Map();
+  const pn = [];
+  for (let v = 0; v < nv; v++) {
+    const key = `${Math.round(P[v * 3] * 1e6)},${Math.round(P[v * 3 + 1] * 1e6)},${Math.round(P[v * 3 + 2] * 1e6)}`;
+    let id = byKey.get(key);
+    if (id === undefined) {
+      id = pn.length / 3;
+      byKey.set(key, id);
+      pn.push(0, 0, 0);
+    }
+    pid[v] = id;
+    pn[id * 3] += N[v * 3];
+    pn[id * 3 + 1] += N[v * 3 + 1];
+    pn[id * 3 + 2] += N[v * 3 + 2];
+  }
+  for (let i = 0; i < pn.length; i += 3) {
+    const l = Math.hypot(pn[i], pn[i + 1], pn[i + 2]) || 1;
+    pn[i] /= l;
+    pn[i + 1] /= l;
+    pn[i + 2] /= l;
+  }
+  const projected = new Map();
+  const edgePos = (a, b) => {
+    const pa = pid[a];
+    const pb = pid[b];
+    const key = pa < pb ? `${pa}_${pb}` : `${pb}_${pa}`;
+    let q = projected.get(key);
+    if (q) return q;
+    const m = [0, 1, 2].map((k) => (P[a * 3 + k] + P[b * 3 + k]) / 2);
+    const onPlane = (v, p) => {
+      const n = [pn[p * 3], pn[p * 3 + 1], pn[p * 3 + 2]];
+      const d = (m[0] - P[v * 3]) * n[0] + (m[1] - P[v * 3 + 1]) * n[1] + (m[2] - P[v * 3 + 2]) * n[2];
+      return [m[0] - d * n[0], m[1] - d * n[1], m[2] - d * n[2]];
+    };
+    const qa = onPlane(a, pa);
+    const qb = onPlane(b, pb);
+    q = [0, 1, 2].map((k) => (1 - alpha) * m[k] + (alpha * (qa[k] + qb[k])) / 2);
+    projected.set(key, q);
+    return q;
+  };
+  const mids = new Map();
+  const mid = (a, b) => {
+    const key = a < b ? `${a}_${b}` : `${b}_${a}`;
+    let v = mids.get(key);
+    if (v !== undefined) return v;
+    v = arr.POSITION.length / 3;
+    for (const n of names) {
+      const s = size[n];
+      const A = arr[n];
+      if (n === 'POSITION') {
+        A.push(...edgePos(a, b));
+        continue;
+      }
+      const out = [];
+      for (let k = 0; k < s; k++) {
+        const x = A[a * s + k];
+        const y = A[b * s + k];
+        out.push(Number.isInteger(x) && Number.isInteger(y) && x !== y ? x : (x + y) / 2);
+      }
+      if (n === 'NORMAL' || n.startsWith('TANGENT')) {
+        const l = Math.hypot(out[0], out[1], out[2]) || 1;
+        out[0] /= l;
+        out[1] /= l;
+        out[2] /= l;
+      }
+      A.push(...out);
+    }
+    mids.set(key, v);
+    return v;
+  };
+  const J = [];
+  for (let i = 0; i < I.length; i += 3) {
+    const a = I[i];
+    const b = I[i + 1];
+    const c = I[i + 2];
+    const ab = mid(a, b);
+    const bc = mid(b, c);
+    const ca = mid(c, a);
+    J.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
+  }
+  for (const n of names) {
+    const Ctor = acc[n].getArray().constructor;
+    acc[n].setArray(new Ctor(arr[n]));
+  }
+  const total = arr.POSITION.length / 3;
+  prim.getIndices().setArray(total > 65535 ? new Uint32Array(J) : new Uint16Array(J));
+}
+
 async function optimizeOrgan(io, organ) {
   const rawDir = join(workDir, organ, 'raw');
   if (!existsSync(rawDir)) throw new Error(`${organ}: no raw models. Run \`node pipeline/build.mjs ${organ}\` first.`);
@@ -103,10 +258,12 @@ async function optimizeOrgan(io, organ) {
     const doc = await io.read(join(rawDir, file));
     doc.createExtension(KHRMeshQuantization).setRequired(true);
     const flipped = [];
+    const smoothed = [];
     await doc.transform(
       outwardWinding(flipped),
       dedup(),
       weld(),
+      smoothSilhouettes(smoothed),
       reorder({ encoder: MeshoptEncoder, target: 'size' }),
       quantize({
         pattern: /^(POSITION|NORMAL)$/,
@@ -134,6 +291,7 @@ async function optimizeOrgan(io, organ) {
     layers.push({ id: layer, file: `${organ}/${file}`, bytes, triangles, meshes });
     console.log(`  ${organ}/${file}  ${(bytes / 1048576).toFixed(2)} MB  ${triangles.toLocaleString('en')} triangles  ${meshes.length} meshes`);
     if (flipped.length) console.log(`    rewound outwards: ${flipped.join(', ')}`);
+    if (smoothed.length) console.log(`    smoothed: ${smoothed.join(', ')}`);
   }
 
   const meta = JSON.parse(readFileSync(join(workDir, organ, 'meta.json'), 'utf8'));

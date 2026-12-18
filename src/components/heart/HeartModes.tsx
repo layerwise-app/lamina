@@ -145,9 +145,9 @@ export function HeartModePanel() {
 function Header({ eyebrow, title, children }: { eyebrow: string; title: string; children?: ReactNode }) {
   return (
     <div>
-      <p className='lm-eyebrow'>{eyebrow}</p>
-      <h2 className='mt-1 text-[1.125rem] font-semibold leading-tight'>{title}</h2>
-      {children ? <p className='lm-serif mt-1.5 text-[0.875rem] leading-snug text-lm-muted'>{children}</p> : null}
+      <p className='lm-caps pr-10'>{eyebrow}</p>
+      <h2 className='lm-title mt-2 text-[1.875rem]'>{title}</h2>
+      {children ? <p className='mt-3 text-[0.875rem] leading-relaxed text-lm-ink/80'>{children}</p> : null}
     </div>
   );
 }
@@ -164,17 +164,17 @@ function Transport() {
   const ph = phaseAt(windows, t);
   return (
     <div className='flex flex-wrap items-center gap-x-2 gap-y-1.5'>
-      <button type='button' onClick={() => store.set({ playing: !playing })} className='min-w-[4.25rem] rounded border border-lm-line px-2 py-1 text-[0.8125rem] hover:border-lm-accent' aria-keyshortcuts='Space'>
+      <button type='button' onClick={() => store.set({ playing: !playing })} className='lm-btn min-w-[4.5rem]' aria-keyshortcuts='Space'>
         {playing ? 'Pause' : 'Play'}
       </button>
-      <div role='group' aria-label='Playback speed' className='flex rounded border border-lm-line'>
+      <div role='group' aria-label='Playback speed' className='flex gap-0.5'>
         {H.speeds.map((s) => (
-          <button key={s} type='button' aria-pressed={speed === s} onClick={() => store.set({ speed: s })} className='lm-num px-2 py-1 text-[0.75rem] text-lm-muted aria-pressed:bg-lm-accent-soft aria-pressed:text-lm-ink'>
+          <button key={s} type='button' aria-pressed={speed === s} onClick={() => store.set({ speed: s })} className='lm-chip lm-num'>
             {s}×
           </button>
         ))}
       </div>
-      <button type='button' aria-pressed={sound} onClick={() => store.set({ sound: !sound })} className='rounded border border-lm-line px-2 py-1 text-[0.75rem] text-lm-muted aria-pressed:border-lm-accent aria-pressed:text-lm-ink' title='Synthesized heart sounds and murmurs'>
+      <button type='button' aria-pressed={sound} onClick={() => store.set({ sound: !sound })} className='lm-chip' title='Synthesized heart sounds and murmurs'>
         Sound {sound ? 'on' : 'off'}
       </button>
       <span className='lm-num ml-auto text-[0.75rem] text-lm-muted' aria-live='off'>
@@ -224,7 +224,7 @@ function CyclePanel() {
   };
   return (
     <div className='space-y-4'>
-      <Header eyebrow='Heart · Cardiac cycle' title='One heartbeat, simulated'>
+      <Header eyebrow='In motion · Cardiac cycle' title='One heartbeat, simulated'>
         A lumped model of the four chambers, four valves and both circulations sets the wall motion, the valves, the Wiggers diagram and the pressure–volume loop together.
       </Header>
       <Transport />
@@ -256,7 +256,7 @@ function CyclePanel() {
         <legend className='lm-eyebrow mb-1.5'>Presets</legend>
         <div className='flex flex-wrap gap-1'>
           {H.presets.map((p) => (
-            <button key={p.id} type='button' aria-pressed={active?.id === p.id} onClick={() => store.set({ controls: { ...p.controls }, preset: p.id })} className='rounded border border-lm-line px-2 py-1 text-[0.75rem] text-lm-muted aria-pressed:border-lm-accent aria-pressed:bg-lm-accent-soft aria-pressed:text-lm-ink'>
+            <button key={p.id} type='button' aria-pressed={active?.id === p.id} onClick={() => store.set({ controls: { ...p.controls }, preset: p.id })} className='lm-chip'>
               {p.label}
             </button>
           ))}
@@ -314,7 +314,7 @@ function Slider({ label, hint, unit, value, range, step, onChange, format }: { l
           {format(value)} <span className='text-lm-muted'>{unit}</span>
         </span>
       </div>
-      <input id={id} type='range' min={range[0]} max={range[1]} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} className='mt-1 w-full accent-[var(--lm-accent)]' />
+      <input id={id} type='range' min={range[0]} max={range[1]} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} className='lm-range mt-1 w-full' />
     </div>
   );
 }
@@ -327,7 +327,7 @@ function FlowPanel() {
   const label = H.presets.find((p) => p.id === preset)?.label ?? 'custom settings';
   return (
     <div className='space-y-4'>
-      <Header eyebrow='Heart · Blood flow' title='Two circulations in series'>
+      <Header eyebrow='In motion · Blood flow' title='Two circulations in series'>
         Red cells move along the great vessels and through the chambers at speeds set by the model’s valve flows: they wait at the closed mitral valve in systole and rush in when it opens.
       </Header>
       <Transport />
@@ -362,7 +362,7 @@ function ElectricalPanel() {
   const span = qrsAt + (rhythm === 'lbbb' ? 150 : 95);
   return (
     <div className='space-y-4'>
-      <Header eyebrow='Heart · Electrical activation' title='From the sinuatrial node to the last ventricular fibre'>
+      <Header eyebrow='In motion · Electrical activation' title='From the sinuatrial node to the last ventricular fibre'>
         The impulse spreads over the atria, pauses in the AV node, then runs down the bundle branches and Purkinje network. Each region takes its colour when the wave reaches it.
       </Header>
       <Transport />
@@ -370,7 +370,7 @@ function ElectricalPanel() {
         <legend className='lm-eyebrow mb-1.5'>Rhythm</legend>
         <div className='flex flex-wrap gap-1'>
           {H.rhythms.map((r) => (
-            <button key={r.id} type='button' aria-pressed={rhythm === r.id} onClick={() => store.set({ rhythm: r.id })} className='rounded border border-lm-line px-2 py-1 text-[0.75rem] text-lm-muted aria-pressed:border-lm-accent aria-pressed:bg-lm-accent-soft aria-pressed:text-lm-ink'>
+            <button key={r.id} type='button' aria-pressed={rhythm === r.id} onClick={() => store.set({ rhythm: r.id })} className='lm-chip'>
               {r.label}
             </button>
           ))}

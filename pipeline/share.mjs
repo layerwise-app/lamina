@@ -17,6 +17,8 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import sharp from 'sharp';
 import { BRAIN_EYES, config } from '../src/config/lamina.config.ts';
+import { heartStructures } from '../src/data/heart/structures.ts';
+import { brainStructures } from '../src/data/brain/structures.ts';
 import { findBlender } from './build.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -32,14 +34,17 @@ const RENDERS = [
 
 /** Images: which render(s), and the words that go with them. */
 const IMAGES = [
-  { file: 'home.jpg', renders: ['heart', 'brain'], eyebrow: 'Interactive atlas · physiology lab', title: 'The heart and brain, in working order.' },
-  { file: 'heart.jpg', renders: ['heart'], eyebrow: 'Heart', title: 'Peel it, cut it, then run the cardiac cycle.' },
-  { file: 'brain.jpg', renders: ['brain'], eyebrow: 'Brain', title: 'From dura to ventricles, and along the pathways.' }
+  { file: 'home.jpg', renders: ['heart', 'brain'], eyebrow: 'Heart and brain atlas', title: 'The body’s two hardest workers, opened up.' },
+  { file: 'heart.jpg', renders: ['heart'], eyebrow: 'Heart', title: 'Inside the chambers, valves and the beat.' },
+  { file: 'brain.jpg', renders: ['brain'], eyebrow: 'Brain', title: 'Lobes, deep nuclei and the pathways between.' }
 ];
+
+/** Tissue per mesh from src/data, so tissue edits show without rebuilding the raw meshes. */
+const TISSUES = Object.fromEntries([...heartStructures, ...brainStructures].map((s) => [s.id, s.tissue]));
 
 function render(r, colors) {
   const out = join(workDir, 'share', `${r.id}.png`);
-  const args = [join(workDir, r.organ, 'raw'), join(workDir, r.organ, 'structures.json'), out, JSON.stringify({ colors, layers: r.layers, hide: r.hide, dir: r.dir, w: r.w, h: r.h })];
+  const args = [join(workDir, r.organ, 'raw'), join(workDir, r.organ, 'structures.json'), out, JSON.stringify({ colors, tissues: TISSUES, layers: r.layers, hide: r.hide, dir: r.dir, w: r.w, h: r.h })];
   const res = spawnSync(findBlender(), ['-b', '--factory-startup', '-noaudio', '-P', join(here, 'blender', 'share.py'), '--', ...args], { encoding: 'utf8', maxBuffer: 1 << 26 });
   const log = `${res.stdout ?? ''}${res.stderr ?? ''}`;
   if (res.status !== 0 || !log.includes('[lamina] share render')) {
@@ -60,20 +65,30 @@ function fontUrl(pkgPath) {
 }
 
 function page(image, pngs, tokens) {
+  const two = image.renders.length > 1;
   const imgs = image.renders.map((id) => `<img src="${dataUrl(pngs[id], 'image/png')}" class="r-${id}" alt="">`).join('');
   return `<!doctype html><html><head><style>
 @font-face { font-family: 'Instrument Sans'; src: url('${fontUrl('@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2')}') format('woff2'); font-weight: 100 900; }
+@font-face { font-family: 'Source Serif 4'; src: url('${fontUrl('@fontsource-variable/source-serif-4/files/source-serif-4-latin-opsz-normal.woff2')}') format('woff2'); font-weight: 200 900; }
 html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; }
-body { background: radial-gradient(120% 95% at 70% 45%, ${tokens.viewport} 0%, ${tokens.edge} 100%); font-family: 'Instrument Sans', sans-serif; color: ${tokens.ink}; position: relative; }
-.text { position: absolute; left: 72px; top: 0; bottom: 0; width: ${image.renders.length > 1 ? 430 : 500}px; display: flex; flex-direction: column; justify-content: center; }
-.mark { display: flex; align-items: center; gap: 12px; font-size: 30px; font-weight: 600; letter-spacing: -0.01em; margin-bottom: 44px; }
-.dot { width: 22px; height: 22px; border-radius: 50%; background: ${tokens.accent}; }
-.eyebrow { font-size: 17px; letter-spacing: 0.08em; text-transform: uppercase; color: ${tokens.muted}; margin-bottom: 14px; }
-h1 { font-size: ${image.renders.length > 1 ? 50 : 48}px; line-height: 1.08; font-weight: 600; letter-spacing: -0.02em; margin: 0; }
-img { position: absolute; }
-.r-heart { height: ${image.renders.length > 1 ? 490 : 640}px; top: ${image.renders.length > 1 ? 75 : -5}px; right: ${image.renders.length > 1 ? 335 : 80}px; }
-.r-brain { height: ${image.renders.length > 1 ? 600 : 680}px; top: ${image.renders.length > 1 ? 30 : -25}px; right: ${image.renders.length > 1 ? -95 : -10}px; }
+body { background: radial-gradient(115% 100% at 66% 46%, ${tokens.viewport} 0%, ${tokens.edge} 100%); font-family: 'Instrument Sans', sans-serif; color: ${tokens.ink}; position: relative; }
+/* out-of-focus tissue behind the organ, like the app's backdrop */
+.haze { position: absolute; inset: -60px; filter: blur(42px); opacity: 0.55; background:
+  radial-gradient(38% 30% at 78% 22%, ${tokens.tissue} 0%, transparent 70%),
+  radial-gradient(30% 34% at 52% 88%, ${tokens.tissue} 0%, transparent 72%),
+  radial-gradient(24% 26% at 96% 74%, ${tokens.tissueDeep} 0%, transparent 70%),
+  radial-gradient(22% 20% at 30% 10%, ${tokens.tissueDeep} 0%, transparent 70%); }
+.vignette { position: absolute; inset: 0; background: radial-gradient(90% 85% at 62% 48%, transparent 55%, rgba(0, 0, 0, 0.55) 100%); }
+.text { position: absolute; left: 72px; top: 0; bottom: 0; width: ${two ? 420 : 470}px; display: flex; flex-direction: column; justify-content: center; z-index: 2; }
+.mark { display: flex; align-items: center; gap: 12px; font-family: 'Source Serif 4', serif; font-size: 32px; font-weight: 500; letter-spacing: -0.01em; margin-bottom: 48px; }
+.dot { width: 20px; height: 20px; border-radius: 50%; background: ${tokens.accent}; }
+.eyebrow { font-size: 15px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: ${tokens.accent}; margin-bottom: 18px; }
+h1 { font-family: 'Source Serif 4', serif; font-size: ${two ? 56 : 54}px; line-height: 1.06; font-weight: 400; letter-spacing: -0.012em; margin: 0; text-wrap: balance; }
+img { position: absolute; z-index: 1; }
+.r-heart { height: ${two ? 500 : 640}px; top: ${two ? 80 : -5}px; right: ${two ? 340 : 70}px; }
+.r-brain { height: ${two ? 600 : 680}px; top: ${two ? 25 : -25}px; right: ${two ? -95 : -10}px; }
 </style></head><body>
+<div class="haze"></div><div class="vignette"></div>
 <div class="text"><div class="mark"><span class="dot"></span>Lamina</div><div class="eyebrow">${image.eyebrow}</div><h1>${image.title}</h1></div>
 ${imgs}
 </body></html>`;
@@ -85,7 +100,7 @@ export async function renderShareImages() {
   const pngs = {};
   for (const r of RENDERS) pngs[r.id] = render(r, config.tissue);
   const t = config.theme.dark;
-  const tokens = { viewport: t.viewport, edge: t.viewportEdge, accent: t.accent, ink: t.ink, muted: t.muted };
+  const tokens = { viewport: t.viewport, edge: t.viewportEdge, accent: t.accent, ink: t.ink, muted: t.muted, tissue: '#5a2219', tissueDeep: '#3a1611' };
   const { chromium } = await import('playwright');
   const browser = await chromium.launch({ headless: true, channel: 'chrome' });
   try {

@@ -1,10 +1,14 @@
 /**
- * Deep links: organ (route), mode, layers, peel, plane, selection, preset,
- * rhythm, cortex colouring, pathway lesions and camera, in the query string.
+ * Deep links: organ (route), curated view, mode, layers, peel, plane,
+ * selection, preset, rhythm, cortex colouring, pathway lesions and camera, in
+ * the query string. A view link is just `?view=chambers`: layers, plane and
+ * colouring are written only where they differ from what the view sets, and
+ * the camera only once the student has moved it.
  */
 import { config, type LayerState, type OrganKey, type RhythmId } from '~/config/lamina.config';
 import type { CameraState } from '~/viewer/viewer';
 import type { AtlasState, CortexColoring, Mode } from './store';
+import { overviewOf, viewById, viewLayers } from './views';
 
 const LS: Record<LayerState, string> = { on: '1', off: '0', ghost: 'g' };
 const LS_INV: Record<string, LayerState> = { '1': 'on', '0': 'off', g: 'ghost' };
@@ -16,22 +20,26 @@ const MODES: Record<OrganKey, Mode[]> = {
 
 export function encodeState(s: AtlasState, camera: CameraState | null): string {
   const p = new URLSearchParams();
+  const view = viewById(s.organ, s.view) ?? overviewOf(s.organ);
+  if (view.id !== overviewOf(s.organ).id) p.set('view', view.id);
   if (s.mode !== 'explore') p.set('mode', s.mode);
   const layers = config.layers[s.organ].map((l) => LS[s.layers[l.id] ?? l.initial]).join('');
-  const defaults = config.layers[s.organ].map((l) => LS[l.initial]).join('');
+  const base = viewLayers(s.organ, view);
+  const defaults = s.mode === 'explore' ? config.layers[s.organ].map((l) => LS[base[l.id]]).join('') : layers;
   if (layers !== defaults) p.set('layers', layers);
   if (s.peel > 0) p.set('peel', s.peel.toFixed(2));
-  if (s.plane) {
+  if (s.plane && (s.plane !== view.planes?.[0] || Math.abs(s.planeOffset) > 1e-5 || s.mode !== 'explore')) {
     p.set('plane', s.plane);
     if (Math.abs(s.planeOffset) > 1e-5) p.set('offset', (s.planeOffset * 1000).toFixed(1));
   }
+  if (s.entry != null) p.set('item', String(s.entry + 1));
   if (s.selected) p.set('sel', s.selected);
   if (s.isolate) p.set('iso', '1');
   if (s.organ === 'heart') {
     if (s.preset !== 'healthy') p.set('preset', s.preset);
     if (s.rhythm !== 'nsr') p.set('rhythm', s.rhythm);
   }
-  if (s.cortex !== 'none') p.set('cortex', s.cortex);
+  if (s.cortex !== (view.cortex ?? 'none')) p.set('cortex', s.cortex);
   if (s.mode === 'pathways') {
     p.set('path', s.pathway);
     if (s.lesions.length) p.set('lesions', s.lesions.join(','));
@@ -41,7 +49,7 @@ export function encodeState(s: AtlasState, camera: CameraState | null): string {
     p.set('tour', s.tour.id);
     if (s.tour.step) p.set('step', String(s.tour.step + 1));
   }
-  if (camera) p.set('cam', [...camera.target, ...camera.position].map((n) => (n * 1000).toFixed(1)).join(','));
+  if (camera) p.set('cam', [...camera.target, ...camera.position, ...(camera.up ?? [])].map((n) => (n * 1000).toFixed(1)).join(','));
   return p.toString();
 }
 
@@ -53,6 +61,15 @@ export interface DecodedLink {
 export function decodeState(organ: OrganKey, search: string): DecodedLink {
   const p = new URLSearchParams(search);
   const state: Partial<AtlasState> = {};
+  const view = viewById(organ, p.get('view'));
+  if (view) {
+    state.view = view.id;
+    state.layers = viewLayers(organ, view);
+    if (view.planes?.length) state.plane = view.planes[0];
+    state.cortex = view.cortex ?? 'none';
+    const item = Number(p.get('item'));
+    if (Number.isInteger(item) && item >= 1 && item <= view.entries.length) state.entry = item - 1;
+  }
   const mode = p.get('mode') as Mode | null;
   if (mode && MODES[organ].includes(mode)) state.mode = mode;
   const layers = p.get('layers');
@@ -91,7 +108,7 @@ export function decodeState(organ: OrganKey, search: string): DecodedLink {
     if (rhythm && config.simulation.heart.rhythms.some((r) => r.id === rhythm)) state.rhythm = rhythm;
   }
   const cortex = p.get('cortex') as CortexColoring | null;
-  if (cortex && ['lobe', 'function', 'territory'].includes(cortex)) state.cortex = cortex;
+  if (cortex && ['none', 'lobe', 'function', 'territory'].includes(cortex)) state.cortex = cortex;
   const path = p.get('path');
   if (path === 'visual' || path === 'motor') state.pathway = path;
   const lesions = p.get('lesions');
@@ -103,7 +120,10 @@ export function decodeState(organ: OrganKey, search: string): DecodedLink {
   const cam = p.get('cam');
   if (cam) {
     const n = cam.split(',').map((x) => Number(x) / 1000);
-    if (n.length === 6 && n.every(Number.isFinite)) camera = { target: [n[0], n[1], n[2]], position: [n[3], n[4], n[5]] };
+    if ((n.length === 6 || n.length === 9) && n.every(Number.isFinite)) {
+      camera = { target: [n[0], n[1], n[2]], position: [n[3], n[4], n[5]] };
+      if (n.length === 9) camera.up = [n[6], n[7], n[8]];
+    }
   }
   return { state, camera };
 }

@@ -1,71 +1,87 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '~/components/ui/dialog';
 import { useAtlas, useAtlasStore, useViewer } from '~/atlas/context';
-import { structureById } from '~/atlas/structures';
+import { listedViews, overviewOf, viewById } from '~/atlas/views';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '~/components/ui/dialog';
 import type { OrganKey } from '~/config/lamina.config';
 import { config } from '~/config/lamina.config';
 import { cn } from '~/lib/utils';
-import { LayerStack } from './LayerStack';
+import { goMode, goOverview, goView, openEntry } from './actions';
+import { AdvancedDrawer } from './AdvancedDrawer';
+import { CardReopen, CardSheet, InfoCard } from './InfoCard';
 import { SearchDialog } from './SearchDialog';
-import { SectionPicker } from './SectionPicker';
-import { StructureCard } from './StructureCard';
-import { StructureTree } from './StructureTree';
-import { Toolbar, type ModeDef } from './Toolbar';
-import { TourPanel, ToursDialog } from './Tours';
+import { TopBar, type ModeDef } from './TopBar';
+import { ToursDialog } from './Tours';
+import { ViewControls, Hint } from './ViewControls';
 import { ViewerCanvas } from './ViewerCanvas';
+import { menuViewOf, ViewEntriesList, ViewNav, ViewNavToggle, ViewScroller } from './ViewNav';
 
 export interface AtlasShellProps {
   organ: OrganKey;
-  modes: ModeDef[];
-  /** server-rendered introduction shown when nothing is selected */
-  intro: ReactNode;
-  /** extra controls in the left column (views, cortex colouring) */
-  leftExtra?: ReactNode;
-  /** per-mode panel in the right column */
+  /** the physiology modes listed under "In motion" */
+  motion: ModeDef[];
+  /** the open mode's panel (charts and controls), shown in the card */
   modePanel?: ReactNode;
   /** a mode that replaces the 3D view (the neuron close-up) */
   stage?: ReactNode;
   /** runtime controllers (no UI) */
   controllers?: ReactNode;
+  /** server-rendered summary for search engines and screen readers */
+  summary: ReactNode;
 }
 
 const SHORTCUTS: [string, string][] = [
-  ['⌘K, Ctrl+K or /', 'Search structures'],
-  ['Esc', 'Clear the selection or close'],
-  ['1 – 4', 'Switch mode'],
+  ['⌘K, Ctrl+K or /', 'Search anatomy'],
+  ['← and →', 'Previous or next view'],
+  ['↑ and ↓', 'Previous or next structure in the view'],
+  ['Esc', 'Close the card, or clear the selection'],
+  ['1 – 4', 'The overview, then each In motion mode'],
+  ['R', 'Recentre the view'],
+  ['F', 'Focus the camera on the selection'],
+  ['I', 'Isolate the selection on or off'],
   ['[ and ]', 'Peel one layer back or out'],
   ['P', 'Next section plane; Shift+P clears it'],
-  ['I', 'Isolate the selection on or off'],
-  ['F', 'Focus the camera on the selection'],
-  ['R', 'Reset the view'],
-  ['Space', 'Play or pause (cardiac cycle, flow, electrical, neuron)'],
+  ['A', 'Advanced: layers, sections and every structure'],
+  ['Space', 'Play or pause (In motion)'],
   ['T', 'Light or dark theme'],
-  ['?', 'Show these shortcuts'],
+  ['?', 'Help and shortcuts'],
   ['Double-click', 'Focus the structure under the pointer'],
   ['Drag · right-drag · scroll', 'Rotate · pan · zoom (pinch and two-finger drag on touch)']
 ];
 
-export function AtlasShell({ organ, modes, intro, leftExtra, modePanel, stage, controllers }: AtlasShellProps) {
+/* desktop column widths (px) and the space they cover, for centring the organ */
+const NAV_W = 272;
+const CARD_W = 392;
+const MODE_W = 432;
+const EDGE = 72;
+
+/**
+ * The atlas page: the organ fills the screen on its backdrop; the top bar,
+ * the view list (left), the card (right) and the zoom controls sit directly
+ * on it. Advanced controls live in a drawer. On phones the list becomes a
+ * scroller under the top bar and the card a bottom sheet.
+ */
+export function AtlasShell({ organ, motion, modePanel, stage, controllers, summary }: AtlasShellProps) {
   const store = useAtlasStore();
   const viewer = useViewer();
-  const selected = useAtlas((s) => s.selected);
   const mode = useAtlas((s) => s.mode);
-  const sheet = useAtlas((s) => s.sheet);
   const tour = useAtlas((s) => s.tour);
+  const navOpen = useAtlas((s) => s.navOpen);
+  const cardClosed = useAtlas((s) => s.cardClosed);
   const [search, setSearch] = useState(false);
-  const [shortcuts, setShortcuts] = useState(false);
+  const [help, setHelp] = useState(false);
   const [tours, setTours] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+      const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setSearch(true);
         return;
       }
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (document.querySelector('[role="dialog"][data-state="open"]')) return;
       const s = store.get();
       const peelMax = config.layers[organ].filter((l) => l.peel).length - 1;
       switch (e.key) {
@@ -74,14 +90,38 @@ export function AtlasShell({ organ, modes, intro, leftExtra, modePanel, stage, c
           setSearch(true);
           break;
         case 'Escape':
-          if (s.selected) store.set({ selected: null, isolate: false });
+          if (s.advanced) store.set({ advanced: false });
+          else if (s.selected) store.set({ selected: null, isolate: false });
+          else if (s.entry !== null) store.set({ entry: null });
+          else if (!s.cardClosed) store.set({ cardClosed: true });
           break;
+        case 'ArrowRight':
+        case 'ArrowLeft': {
+          if (s.mode !== 'explore' || s.tour) return;
+          const list = listedViews(organ);
+          const cur = menuViewOf(organ, viewById(organ, s.view) ?? overviewOf(organ));
+          const i = Math.max(0, list.findIndex((v) => v.id === cur.id));
+          goView(store, list[(i + (e.key === 'ArrowRight' ? 1 : -1) + list.length) % list.length].id);
+          break;
+        }
+        case 'ArrowDown':
+        case 'ArrowUp': {
+          const v = viewById(organ, s.view);
+          if (s.mode !== 'explore' || s.tour || !v || v.id === overviewOf(organ).id || !v.entries.length) return;
+          e.preventDefault();
+          const n = v.entries.length;
+          const i = s.entry === null ? (e.key === 'ArrowDown' ? 0 : n - 1) : (s.entry + (e.key === 'ArrowDown' ? 1 : -1) + n) % n;
+          openEntry(store, i);
+          break;
+        }
         case '1':
+          goOverview(store);
+          break;
         case '2':
         case '3':
         case '4': {
-          const m = modes[Number(e.key) - 1];
-          if (m) store.set({ mode: m.id });
+          const m = motion[Number(e.key) - 2];
+          if (m) goMode(store, m.id);
           break;
         }
         case ']':
@@ -101,6 +141,9 @@ export function AtlasShell({ organ, modes, intro, leftExtra, modePanel, stage, c
           store.set({ plane: planes[(i + 1) % planes.length].id, planeOffset: 0 });
           break;
         }
+        case 'a':
+          store.set({ advanced: !s.advanced });
+          break;
         case 'i':
           if (s.selected) store.set({ isolate: !s.isolate });
           break;
@@ -120,7 +163,7 @@ export function AtlasShell({ organ, modes, intro, leftExtra, modePanel, stage, c
           document.querySelector<HTMLButtonElement>('[data-theme-toggle]')?.click();
           break;
         case '?':
-          setShortcuts(true);
+          setHelp(true);
           break;
         default:
           return;
@@ -128,139 +171,108 @@ export function AtlasShell({ organ, modes, intro, leftExtra, modePanel, stage, c
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [store, viewer, organ, modes]);
+  }, [store, viewer, organ, motion]);
 
-  const right = (
-    <>
-      {tour ? <TourPanel /> : null}
-      {selected ? <StructureCard /> : mode === 'explore' && !tour ? intro : null}
-      {modePanel ? <div className={cn(selected || tour ? 'mt-4 border-t border-lm-line pt-4' : '')}>{modePanel}</div> : null}
-    </>
-  );
-
-  const left = (
-    <>
-      <LayerStack />
-      <SectionPicker />
-      {leftExtra}
-      <StructureTree />
-    </>
-  );
+  const wide = mode !== 'explore' || !!tour;
+  const right = cardClosed ? EDGE : wide ? MODE_W : CARD_W;
+  const left = navOpen ? NAV_W : EDGE;
 
   return (
-    <div className='fixed inset-0 flex flex-col overflow-hidden bg-[var(--lm-viewport-edge)] text-lm-ink'>
-      <Toolbar modes={modes} onSearch={() => setSearch(true)} onShortcuts={() => setShortcuts(true)} onTours={() => setTours(true)} />
-      <div className='relative min-h-0 flex-1'>
-        <div className={cn('absolute inset-0', stage && 'invisible')}>
-          <ViewerCanvas organ={organ} panels />
-        </div>
-        {stage ? <div className='absolute inset-0'>{stage}</div> : null}
-        {controllers}
-        {/* desktop columns */}
-        {/* a stage (the neuron close-up) replaces the organ, so its layer controls step aside */}
-        {stage ? null : (
-          <aside aria-label='Layers, sections and structures' className='lm-panel lm-no-print absolute bottom-3 left-3 top-3 hidden w-[18.5rem] flex-col gap-4 overflow-hidden rounded-md p-3 lg:flex'>
-            {left}
-          </aside>
-        )}
-        <aside aria-label='Details' className='lm-panel absolute bottom-3 right-3 top-3 hidden w-[22rem] overflow-y-auto rounded-md p-4 lg:block'>
-          {right}
-        </aside>
-        {/* small screens */}
-        <MobileBar modes={modes} hideLayers={!!stage} />
-        {sheet !== 'none' ? (
-          <div className='lm-panel absolute inset-x-0 bottom-12 z-10 flex max-h-[62%] flex-col gap-4 overflow-y-auto rounded-t-lg p-4 lg:hidden' role='dialog' aria-label={sheet === 'layers' ? 'Layers and sections' : sheet === 'mode' ? 'Mode' : 'Details'}>
-            <div className='flex justify-end'>
-              <button type='button' className='text-[0.75rem] text-lm-muted' onClick={() => store.set({ sheet: 'none' })}>
-                Close
-              </button>
-            </div>
-            {sheet === 'layers' ? (
-              <>
-                <LayerStack />
-                <SectionPicker />
-                {leftExtra}
-              </>
-            ) : sheet === 'info' ? (
-              <>
-                {tour ? <TourPanel /> : null}
-                {selected ? <StructureCard /> : intro}
-                <StructureTree />
-              </>
-            ) : (
-              <>
-                <div className='flex flex-wrap gap-1'>
-                  {modes.map((m) => (
-                    <button key={m.id} type='button' onClick={() => store.set({ mode: m.id })} aria-pressed={mode === m.id} className='rounded border border-lm-line px-2 py-1 text-[0.8125rem] text-lm-muted aria-pressed:border-lm-accent aria-pressed:text-lm-ink'>
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
-                {modePanel}
-              </>
-            )}
-          </div>
-        ) : null}
-        {selected && sheet === 'none' ? <MobilePeek /> : null}
-        <a href='https://layerwise.app' target='_blank' rel='noopener' className={cn('lm-no-print absolute bottom-[3.6rem] left-3 hidden text-[0.6875rem] text-lm-muted hover:text-lm-ink lg:bottom-1 lg:block', stage ? 'lg:left-3' : 'lg:left-[20rem]')}>
-          Powered by Layerwise
-        </a>
+    <div className='fixed inset-0 overflow-hidden bg-[var(--lm-viewport-edge)] text-lm-ink'>
+      <div className={cn('absolute inset-0', stage && 'invisible')}>
+        <ViewerCanvas organ={organ} insets={{ desktop: [left, right], mobileTop: 100, mobileBottom: 86 }} />
       </div>
+      {stage ? <div className='absolute inset-0 pt-14 lg:pt-[4.5rem]'>{stage}</div> : null}
+      {controllers}
+
+      {/* soft scrims keep the columns' text readable over the backdrop */}
+      <div className='lm-scrim-left pointer-events-none absolute inset-y-0 left-0 hidden w-[22rem] lg:block' aria-hidden style={{ opacity: navOpen ? 1 : 0, transition: 'opacity 300ms' }} />
+      <div className='lm-scrim-right pointer-events-none absolute inset-y-0 right-0 hidden w-[30rem] lg:block' aria-hidden style={{ opacity: cardClosed ? 0 : 1, transition: 'opacity 300ms' }} />
+
+      <TopBar onSearch={() => setSearch(true)} onHelp={() => setHelp(true)} onTours={() => setTours(true)} />
+
+      {/* desktop: left column */}
+      <div className='absolute bottom-0 left-0 top-[4.5rem] z-10 hidden lg:block' style={{ width: navOpen ? NAV_W : undefined }}>
+        {navOpen ? (
+          <ViewNav organ={organ} motion={motion} />
+        ) : (
+          <div className='pl-8 pt-1'>
+            <ViewNavToggle />
+          </div>
+        )}
+      </div>
+
+      {/* desktop: the card */}
+      <aside aria-label='Details' className='lm-scroll-y lm-on-scene absolute right-0 top-[4.5rem] z-10 hidden max-h-[calc(100%-10rem)] pb-6 pl-4 pr-10 lg:block' style={{ width: cardClosed ? undefined : right }}>
+        {cardClosed ? (
+          <div className='-mr-2 flex justify-end'>
+            <CardReopen />
+          </div>
+        ) : (
+          <InfoCard organ={organ} motion={motion} modePanel={modePanel} />
+        )}
+      </aside>
+
+      {/* desktop: zoom, recentre, scale; and the hint */}
+      {stage ? null : (
+        <>
+          <div className='absolute bottom-6 right-10 z-10 hidden lg:block'>
+            <ViewControls />
+          </div>
+          <div className='absolute bottom-7 hidden lg:block' style={{ left: left, right: right }}>
+            <Hint />
+          </div>
+        </>
+      )}
+
+      {/* phones: the views scroller, the hint, the scale and recentre, and the card as a bottom sheet */}
+      <div className='absolute inset-x-0 top-14 z-10 lg:hidden'>
+        <ViewScroller organ={organ} motion={motion} />
+      </div>
+      {stage ? null : (
+        <>
+          <div className='absolute inset-x-0 bottom-[6.25rem] z-10 lg:hidden'>
+            <Hint />
+          </div>
+          <div className='absolute right-3 top-[6.5rem] z-10 lg:hidden'>
+            <ViewControls compact />
+          </div>
+        </>
+      )}
+      <CardSheet organ={organ} motion={motion} modePanel={modePanel} entries={<ViewEntriesList organ={organ} />} />
+
+      <AdvancedDrawer />
+
+      {/* server-rendered: what this page is, for search engines and screen readers */}
+      <div className='sr-only'>{summary}</div>
+
       <SearchDialog open={search} onOpenChange={setSearch} />
       <ToursDialog open={tours} onOpenChange={setTours} organ={organ} />
-      <Dialog open={shortcuts} onOpenChange={setShortcuts}>
-        <DialogContent className='max-w-md'>
-          <DialogHeader>
-            <DialogTitle>Keyboard shortcuts</DialogTitle>
-            <DialogDescription>Every control is also reachable with Tab and Enter.</DialogDescription>
-          </DialogHeader>
-          <dl className='grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[0.8125rem]'>
-            {SHORTCUTS.map(([k, v]) => (
-              <div key={k} className='contents'>
-                <dt className='lm-num text-[0.75rem] text-muted-foreground'>{k}</dt>
-                <dd>{v}</dd>
-              </div>
-            ))}
-          </dl>
-        </DialogContent>
-      </Dialog>
+      <HelpDialog open={help} onOpenChange={setHelp} />
     </div>
   );
 }
 
-function MobileBar({ modes, hideLayers }: { modes: ModeDef[]; hideLayers: boolean }) {
-  const store = useAtlasStore();
-  const sheet = useAtlas((s) => s.sheet);
-  const mode = useAtlas((s) => s.mode);
-  const label = modes.find((m) => m.id === mode)?.short ?? 'Mode';
-  const btn = (id: 'layers' | 'info' | 'mode', text: string) => (
-    <button type='button' onClick={() => store.set({ sheet: sheet === id ? 'none' : id })} aria-expanded={sheet === id} className={cn('flex-1 py-3 text-[0.8125rem]', sheet === id ? 'text-lm-ink' : 'text-lm-muted')}>
-      {text}
-    </button>
-  );
+function HelpDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   return (
-    <nav aria-label='Panels' className='lm-panel lm-no-print absolute inset-x-0 bottom-0 z-10 flex h-12 items-stretch border-x-0 border-b-0 lg:hidden'>
-      {hideLayers ? null : btn('layers', 'Layers')}
-      {btn('mode', label)}
-      {btn('info', 'Structures')}
-      <a href='https://layerwise.app' target='_blank' rel='noopener' className='flex items-center px-2 text-[0.625rem] text-lm-muted'>
-        Powered by Layerwise
-      </a>
-    </nav>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className='max-w-lg'>
+        <DialogHeader>
+          <DialogTitle className='lm-title text-[1.75rem]'>Moving around</DialogTitle>
+          <DialogDescription>
+            Pick a view on the left to open the organ the way an anatomist would: cut, turned and lit for one idea. Click any part to read about it. In motion runs the physiology. Advanced (the sliders icon) has every layer, section and structure.
+          </DialogDescription>
+        </DialogHeader>
+        <dl className='grid grid-cols-[auto_1fr] gap-x-5 gap-y-1.5 text-[0.8125rem]'>
+          {SHORTCUTS.map(([k, v]) => (
+            <div key={k} className='contents'>
+              <dt className='lm-num text-[0.75rem] text-muted-foreground'>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className='text-[0.75rem] text-muted-foreground'>For education only; not for diagnosis. Every control is also reachable with Tab and Enter.</p>
+      </DialogContent>
+    </Dialog>
   );
-}
-
-function MobilePeek() {
-  const store = useAtlasStore();
-  const selected = useAtlas((s) => s.selected);
-  return (
-    <button type='button' onClick={() => store.set({ sheet: 'info' })} className='lm-panel absolute inset-x-3 bottom-[3.6rem] z-10 rounded-md px-3 py-2 text-left lg:hidden'>
-      <span className='lm-eyebrow block'>Selected · tap for details</span>
-      <SelectedName id={selected} />
-    </button>
-  );
-}
-
-function SelectedName({ id }: { id: string | null }) {
-  return <span className='text-[0.875rem] font-semibold text-lm-ink'>{id ? (structureById.get(id)?.name ?? id) : null}</span>;
 }

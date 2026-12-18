@@ -71,13 +71,13 @@ export class OrganModel {
     this.root.name = organ;
   }
 
-  async load(onProgress: (p: LoadProgress) => void, onLayer: (layer: string) => void, signal?: AbortSignal) {
+  async load(onProgress: (p: LoadProgress) => void, onLayer: (layer: string) => void, signal?: AbortSignal, only?: string[]) {
     const base = config.assets.models;
     const res = await fetch(`${base}/${this.organ}/manifest.json`, { signal });
     if (!res.ok) throw new Error(`Could not load the ${this.organ} model manifest (${res.status}).`);
     this.manifest = (await res.json()) as OrganManifest;
     const order = config.layers[this.organ].map((l) => l.id);
-    const layers = [...this.manifest.layers].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+    const layers = [...this.manifest.layers].filter((l) => !only || only.includes(l.id)).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
     const total = layers.reduce((s, l) => s + l.bytes, 0);
     let loaded = 0;
     onProgress({ loaded, total });
@@ -195,12 +195,16 @@ export class OrganModel {
    * passes only for structures drawn solid (not ghosted, hidden or dissolving).
    */
   syncCaps(plane: { normal: THREE.Vector3; point: THREE.Vector3 } | null) {
+    const planeD = plane ? plane.normal.dot(plane.point) : 0;
     for (const g of this.capGroups.values()) {
       let any = false;
       for (const c of g.clones) {
         const parent = c.parent as THREE.Mesh | null;
         const lw = c.userData.lw as ObjectState;
-        const on = !!plane && !!parent && parent.visible && parent.userData.state !== 'ghost' && lw.dissolve < 0.5;
+        // only a structure the plane passes through can put a cap on it (one wholly behind the
+        // plane crosses a ray behind the cap twice): skipping the rest saves most of the passes
+        const crosses = !!plane && !!parent && this.crossesPlane(parent, plane.normal, planeD);
+        const on = crosses && parent!.visible && parent!.userData.state !== 'ghost' && lw.dissolve < 0.5;
         c.visible = on;
         any ||= on;
       }
@@ -215,6 +219,20 @@ export class OrganModel {
         g.plane.updateMatrixWorld();
       }
     }
+  }
+
+  private worldSpheres = new WeakMap<THREE.Object3D, THREE.Sphere>();
+
+  /** Whether a mesh's bounding sphere (with a margin for the beat) reaches the plane. */
+  private crossesPlane(mesh: THREE.Mesh, n: THREE.Vector3, d: number) {
+    let sp = this.worldSpheres.get(mesh);
+    if (!sp) {
+      if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+      sp = mesh.geometry.boundingSphere!.clone().applyMatrix4(mesh.matrixWorld);
+      sp.radius = sp.radius * 1.12 + 0.002;
+      this.worldSpheres.set(mesh, sp);
+    }
+    return Math.abs(n.dot(sp.center) - d) <= sp.radius;
   }
 
   /** a subsample of the organ's surface points (world space), for framing */
@@ -257,11 +275,13 @@ export class OrganModel {
    * vectors ``u`` and ``w``, counting only samples that ``keep`` accepts
    * (visible structures on the kept side of a cut).
    */
-  extentOnPlane(o: THREE.Vector3, u: THREE.Vector3, w: THREE.Vector3, keep?: (p: THREE.Vector3, id: string) => boolean) {
+  extentOnPlane(o: THREE.Vector3, u: THREE.Vector3, w: THREE.Vector3, keep?: (p: THREE.Vector3, id: string) => boolean, toward?: THREE.Vector3) {
     let minU = Infinity;
     let maxU = -Infinity;
     let minW = Infinity;
     let maxW = -Infinity;
+    /** how far the kept points reach towards the camera (along ``toward``) */
+    let maxD = 0;
     const d = new THREE.Vector3();
     for (let i = 0; i < this.samples.length; i++) {
       const p = this.samples[i];
@@ -273,12 +293,13 @@ export class OrganModel {
       if (a > maxU) maxU = a;
       if (b < minW) minW = b;
       if (b > maxW) maxW = b;
+      if (toward) maxD = Math.max(maxD, d.dot(toward));
     }
     if (!Number.isFinite(minU)) {
       const r = this.bounds.radius;
-      return { minU: -r, maxU: r, minW: -r, maxW: r };
+      return { minU: -r, maxU: r, minW: -r, maxW: r, maxD: r };
     }
-    return { minU, maxU, minW, maxW };
+    return { minU, maxU, minW, maxW, maxD };
   }
 
   /** Original triangle order of the meshes whose cut-off fragments are hidden. */

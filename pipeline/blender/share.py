@@ -4,7 +4,9 @@ background, for pipeline/share.mjs to lay out into 1200x630 link previews.
 
     blender -b --factory-startup -P share.py -- <raw dir> <structures.json> <out.png> '<options json>'
 
-Options: colors {tissue: "#rrggbb"}, layers [layer ids to include],
+Options: colors {tissue: "#rrggbb"}, tissues {mesh id: tissue} (overrides
+structures.json, so tissue edits in src/data show without a rebuild),
+layers [layer ids to include],
 hide [mesh ids], dir [x, y, z] (glTF axes: +X left, +Y up, +Z anterior),
 w, h (pixels), fill (fraction of the frame height the organ fills).
 """
@@ -24,6 +26,7 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 structures = {s['id']: s for s in json.load(open(structures_path))}
 layers = opts.get('layers')
 hide = set(opts.get('hide', []))
+tissue_of = opts.get('tissues', {})
 
 
 def srgb_to_linear(c):
@@ -35,11 +38,11 @@ def color_of(tissue):
     return tuple(srgb_to_linear(int(hx[i:i + 2], 16) / 255) for i in (0, 2, 4)) + (1.0,)
 
 
-# soft, slightly translucent tissue; wet vessels; no cartoon gloss
+# soft, slightly translucent tissue under a wet sheen; no cartoon gloss
 LOOK = {
-    'myocardium': (0.5, 0.25), 'atrial-wall': (0.5, 0.25), 'papillary': (0.5, 0.25),
-    'fat': (0.34, 0.45), 'artery': (0.35, 0.1), 'vein': (0.35, 0.1),
-    'pulmonary-artery': (0.35, 0.1), 'pulmonary-vein': (0.35, 0.1),
+    'myocardium': (0.5, 0.3), 'atrial-wall': (0.5, 0.3), 'papillary': (0.5, 0.3),
+    'fat': (0.32, 0.5), 'artery': (0.35, 0.1), 'vein': (0.35, 0.1),
+    'great-artery': (0.42, 0.2), 'pulmonary-artery': (0.42, 0.2), 'pulmonary-vein': (0.35, 0.1),
     'cortex': (0.6, 0.3), 'cerebellar-cortex': (0.6, 0.3), 'white-matter': (0.55, 0.25),
     'nerve': (0.5, 0.2), 'retina': (0.45, 0.2), 'valve': (0.3, 0.3), 'sinus': (0.35, 0.1),
 }
@@ -62,6 +65,9 @@ def material(tissue):
     if tissue == 'fat':
         bsdf.inputs['Coat Weight'].default_value = 1.0
         bsdf.inputs['Coat Roughness'].default_value = 0.06
+    elif tissue in ('myocardium', 'atrial-wall', 'cortex', 'cerebellar-cortex'):
+        bsdf.inputs['Coat Weight'].default_value = 0.3
+        bsdf.inputs['Coat Roughness'].default_value = 0.3
     elif tissue.endswith('artery') or tissue.endswith('vein') or tissue == 'sinus':
         bsdf.inputs['Coat Weight'].default_value = 0.25
         bsdf.inputs['Coat Roughness'].default_value = 0.3
@@ -87,7 +93,7 @@ for o in list(bpy.data.objects):
     if o.data.shape_keys:
         o.shape_key_clear()
     o.data.materials.clear()
-    o.data.materials.append(material(s['tissue']))
+    o.data.materials.append(material(tissue_of.get(o.name, s['tissue'])))
     for p in o.data.polygons:
         p.use_smooth = True
     meshes.append(o)
@@ -111,10 +117,11 @@ scene.render.film_transparent = True
 scene.render.resolution_x = opts.get('w', 900)
 scene.render.resolution_y = opts.get('h', 900)
 scene.view_settings.view_transform = 'AgX'
-scene.view_settings.look = 'AgX - Base Contrast'
+scene.view_settings.look = 'AgX - Punchy'
+scene.view_settings.exposure = -1.0  # deep red-brown muscle, like the app's ACES grade
 world = bpy.data.worlds.new('world')
 world.use_nodes = True
-world.node_tree.nodes['Background'].inputs['Color'].default_value = (0.05, 0.06, 0.08, 1)
+world.node_tree.nodes['Background'].inputs['Color'].default_value = (0.08, 0.05, 0.04, 1)
 world.node_tree.nodes['Background'].inputs['Strength'].default_value = 0.6
 scene.world = world
 
@@ -146,11 +153,11 @@ def light(name, energy, direction, size, color=(1, 1, 1)):
     lo.rotation_euler = (-dv).to_track_quat('-Z', 'Y').to_euler()
 
 
-# soft studio light: key upper left front, cool fill, rim from behind
+# the app's lighting: warm key upper left front, soft warm fill, warm rim from behind
 right = view.cross(Vector((0, 0, 1))).normalized() if abs(view.z) < 0.9 else Vector((1, 0, 0))
-light('key', 60, view + right * -0.8 + Vector((0, 0, 0.9)), 3.0, (1.0, 0.96, 0.9))
-light('fill', 22, view + right * 1.0 + Vector((0, 0, -0.2)), 4.0, (0.85, 0.9, 1.0))
-light('rim', 45, -view + Vector((0, 0, 0.6)) + right * 0.4, 2.0)
+light('key', 64, view + right * -0.8 + Vector((0, 0, 0.9)), 3.0, (1.0, 0.9, 0.82))
+light('fill', 14, view + right * 1.0 + Vector((0, 0, -0.2)), 4.0, (0.95, 0.86, 0.84))
+light('rim', 55, -view + Vector((0, 0, 0.6)) + right * 0.4, 2.0, (1.0, 0.88, 0.8))
 
 scene.render.image_settings.file_format = 'PNG'
 scene.render.image_settings.color_mode = 'RGBA'

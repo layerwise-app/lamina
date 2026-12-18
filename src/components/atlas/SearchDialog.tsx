@@ -4,6 +4,7 @@ import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, Comma
 import { useAtlas, useAtlasStore, useViewer } from '~/atlas/context';
 import { allStructures } from '~/atlas/structures';
 import { config } from '~/config/lamina.config';
+import { goOverview } from './actions';
 
 /** ⌘K / Ctrl+K or "/" searches every structure; choosing one selects it and flies the camera to it. */
 export function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
@@ -46,6 +47,8 @@ export function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChan
       return;
     }
     const s = allStructures.find((x) => x.id === id)!;
+    // a view that hides the structure gives way to the overview
+    if (viewer && viewer.meshState(id) === 'off' && store.get().mode === 'explore') goOverview(store);
     const st = store.get();
     // make sure the structure's layer is visible
     const layers = { ...st.layers };
@@ -53,12 +56,12 @@ export function SearchDialog({ open, onOpenChange }: { open: boolean; onOpenChan
     const peelLayers = config.layers[st.organ].filter((l) => l.peel).map((l) => l.id);
     const li = peelLayers.indexOf(s.layer);
     const peel = li >= 0 && st.peel > li ? li : st.peel;
-    store.set({ layers, peel, selected: id, isolate: true });
+    store.set({ layers, peel, selected: id, entry: null, isolate: true, cardClosed: false, advanced: false, tour: null, cyclePhase: null });
     setTimeout(() => viewer?.flyTo([id], undefined, 1.6), 30);
   };
 
   return (
-    <CommandDialog open={open} onOpenChange={onOpenChange} title='Search structures' description='Type a name, Latin term or synonym'>
+    <CommandDialog open={open} onOpenChange={onOpenChange} title='Search anatomy' description='Type a name, Latin term or synonym'>
       <Command shouldFilter={false}>
       <CommandInput value={q} onValueChange={setQ} placeholder='Search the heart and brain…' />
       <CommandList>

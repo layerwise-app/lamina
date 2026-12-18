@@ -87,7 +87,7 @@ export function LayerStack() {
   return (
     <section aria-labelledby='layers-h'>
       <div className='flex items-baseline justify-between'>
-        <h2 id='layers-h' className='lm-eyebrow'>
+        <h2 id='layers-h' className='lm-caps'>
           Layers
         </h2>
         {peel > 0 ? (

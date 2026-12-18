@@ -1,6 +1,5 @@
 import { config } from '~/config/lamina.config';
 import { useAtlas, useAtlasStore } from '~/atlas/context';
-import { cn } from '~/lib/utils';
 
 export function SectionPicker() {
   const store = useAtlasStore();
@@ -11,7 +10,7 @@ export function SectionPicker() {
   return (
     <section aria-labelledby='section-h'>
       <div className='flex items-baseline justify-between'>
-        <h2 id='section-h' className='lm-eyebrow'>
+        <h2 id='section-h' className='lm-caps'>
           Section
         </h2>
         {plane ? (
@@ -28,7 +27,7 @@ export function SectionPicker() {
             role='radio'
             aria-checked={plane === p.id}
             onClick={() => store.set({ plane: plane === p.id ? null : p.id, planeOffset: 0 })}
-            className={cn('rounded border px-2 py-1 text-[0.75rem]', plane === p.id ? 'border-lm-accent bg-lm-accent-soft text-lm-ink' : 'border-lm-line text-lm-muted hover:text-lm-ink')}
+            className='lm-chip'
           >
             {p.label}
           </button>
@@ -47,7 +46,7 @@ export function SectionPicker() {
             step={1}
             value={Math.round(offset * 1000)}
             onChange={(e) => store.set({ planeOffset: Number(e.target.value) / 1000 })}
-            className='mt-1 w-full accent-[var(--lm-accent)]'
+            className='lm-range mt-1 w-full'
             aria-label='Plane offset in millimetres'
           />
         </label>

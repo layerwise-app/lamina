@@ -7,7 +7,7 @@
  */
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { U } from './materials';
+import { LIGHTS, U } from './materials';
 import { createPostChain, type PostChain } from './post';
 import { studioScene } from './studio';
 
@@ -55,27 +55,27 @@ export class Engine {
     const backend = renderer.backend as unknown as { isWebGPUBackend?: boolean };
     this.backend = backend.isWebGPUBackend ? 'webgpu' : 'webgl';
     renderer.setClearColor(0x000000, 0);
-    renderer.toneMapping = THREE.NeutralToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    // ACES filmic: deep, saturated tissue reds with a soft shoulder on the wet highlights
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.82;
     this.baseDpr = Math.min(window.devicePixelRatio || 1, window.innerWidth < 700 ? 2 : 1.75);
     renderer.setPixelRatio(this.baseDpr);
     this.stats.dpr = this.baseDpr;
 
-    // studio environment (pre-filtered softboxes) for reflections and ambient light
+    // a warm, dim environment (pre-filtered softboxes) for wet reflections and ambient light
     const pmrem = new THREE.PMREMGenerator(renderer);
     this.scene.environment = pmrem.fromScene(studioScene(), 0.035).texture;
-    this.scene.environmentIntensity = 0.7;
+    this.scene.environmentIntensity = 0.26;
     pmrem.dispose();
 
-    // camera-relative soft key, fill and rim, so the organ reads well from every side
-    const key = new THREE.DirectionalLight('#fff2e4', 2.2);
-    key.position.set(-0.7, 1.0, 1.2);
-    const fill = new THREE.DirectionalLight('#d6e4ff', 0.75);
-    fill.position.set(1.3, 0.1, 0.7);
-    const rim = new THREE.DirectionalLight('#ffffff', 1.5);
-    rim.position.set(0.4, 0.7, -1.5);
-    this.camera.add(key, fill, rim);
-    this.scene.add(new THREE.HemisphereLight('#e4ebf5', '#3d3330', 0.35), this.camera);
+    // camera-relative warm key, soft fill and rim, so the organ reads well from every side
+    const light = (l: (typeof LIGHTS)[keyof typeof LIGHTS]) => {
+      const d = new THREE.DirectionalLight(l.color, l.intensity);
+      d.position.set(l.dir[0], l.dir[1], l.dir[2]);
+      return d;
+    };
+    this.camera.add(light(LIGHTS.key), light(LIGHTS.fill), light(LIGHTS.rim));
+    this.scene.add(new THREE.HemisphereLight('#f4e2d8', '#3a1c16', 0.18), this.camera);
 
     // screen-space ambient occlusion (GTAO on WebGPU, SSAO on WebGL 2)
     if (this.opts.ao !== false) {
@@ -111,10 +111,12 @@ export class Engine {
   }
 
   /** Screen space covered by side panels (CSS px); the view centres on what is left. */
-  private insets = { left: 0, right: 0, bottom: 0 };
+  private insets = { left: 0, right: 0, bottom: 0, top: 0 };
 
-  setInsets(left: number, right: number, bottom = 0) {
-    this.insets = { left, right, bottom };
+  setInsets(left: number, right: number, bottom = 0, top = 0) {
+    const i = this.insets;
+    if (i.left === left && i.right === right && i.bottom === bottom && i.top === top) return;
+    this.insets = { left, right, bottom, top };
     this.resize();
   }
 
@@ -122,21 +124,21 @@ export class Engine {
   fitAspect() {
     const w = this.canvas.clientWidth || 1;
     const h = this.canvas.clientHeight || 1;
-    return Math.max(0.3, (w - this.insets.left - this.insets.right) / Math.max(1, h - this.insets.bottom));
+    return Math.max(0.3, (w - this.insets.left - this.insets.right) / Math.max(1, h - this.insets.bottom - this.insets.top));
   }
 
   /** Fractions of the canvas width and height left uncovered by the panels. */
   freeFraction() {
     const w = this.canvas.clientWidth || 1;
     const h = this.canvas.clientHeight || 1;
-    return { x: Math.max(0.2, (w - this.insets.left - this.insets.right) / w), y: Math.max(0.2, (h - this.insets.bottom) / h) };
+    return { x: Math.max(0.2, (w - this.insets.left - this.insets.right) / w), y: Math.max(0.2, (h - this.insets.bottom - this.insets.top) / h) };
   }
 
   /** The uncovered part of the canvas in normalised device coordinates. */
   freeNdc() {
     const w = this.canvas.clientWidth || 1;
     const h = this.canvas.clientHeight || 1;
-    return { x0: -1 + (2 * this.insets.left) / w, x1: 1 - (2 * this.insets.right) / w, y0: -1 + (2 * this.insets.bottom) / h, y1: 1 };
+    return { x0: -1 + (2 * this.insets.left) / w, x1: 1 - (2 * this.insets.right) / w, y0: -1 + (2 * this.insets.bottom) / h, y1: 1 - (2 * this.insets.top) / h };
   }
 
   resize() {
@@ -146,7 +148,7 @@ export class Engine {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     const dx = (this.insets.left - this.insets.right) / 2;
-    const dy = this.insets.bottom / 2;
+    const dy = (this.insets.bottom - this.insets.top) / 2;
     if (dx || dy) this.camera.setViewOffset(w, h, -dx, dy, w, h);
     else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();

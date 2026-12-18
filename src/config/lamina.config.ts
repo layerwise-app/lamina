@@ -58,31 +58,14 @@ export interface LayerConfig {
   initial: LayerState;
 }
 
+/** A camera preset used by the guided tours (curated views with cuts live in src/data/views.ts). */
 export interface CameraView {
   id: string;
   label: string;
   /** Camera direction from the target, in model space (+x patient left, +y superior, +z anterior). */
   direction: [number, number, number];
-  /** Distance as a multiple of the organ's bounding radius. */
-  distance: number;
   /** Optional structure IDs to frame instead of the whole organ. */
   frame?: string[];
-  /** Layer states applied with the view. */
-  layers?: Record<string, LayerState>;
-  /** Structures hidden with the view (e.g. the base for "valves from above"). */
-  hide?: string[];
-  /** Short explanation shown with the view. */
-  note?: string;
-  /** Fixed cut (a `meta.planes` key) the view looks at square-on, without a handle. */
-  clip?: string;
-  /** With `clip`: anatomical direction at the top of the screen. */
-  up?: 'superior' | 'anterior' | 'posterior' | 'base';
-  /** Labels pinned to anatomy (`valve:<key>` or `landmark:<key>`). */
-  labels?: { text: string; at: string }[];
-  /** Layers left whole by the view's cut. */
-  unclipped?: string[];
-  /** show every valve closed (the isovolumetric moment), as in the textbook view of the cardiac base */
-  valves?: 'closed';
 }
 
 /** Layer states and section plane a physiology mode starts with; Explore keeps the student's own. */
@@ -160,47 +143,53 @@ export const config = {
   description:
     'Lamina is a free 3D atlas and physiology lab of the human heart and brain for medical students: peel tissue layers, cut standard sections, run the cardiac cycle, and follow signals along real pathways.',
 
-  /** Tissue colours (sRGB). The renderer converts them to linear space. */
+  /**
+   * Tissue colours (sRGB albedo, as in a fresh specimen). The renderer converts them to linear
+   * space; lighting and AgX tone mapping bring the lit result close to an anatomy photograph.
+   */
   tissue: {
-    myocardium: '#74201f',
-    'atrial-wall': '#80302a',
-    fat: '#e3c47c',
-    artery: '#c8262c',
-    vein: '#5a4e9e',
-    'pulmonary-artery': '#5a4e9e',
-    'pulmonary-vein': '#c8262c',
-    conduction: '#f1e6a4',
-    nerve: '#efe3a8',
-    valve: '#dcc3ad',
-    chordae: '#efe6d8',
-    papillary: '#74201f',
-    fibrous: '#ece4d2',
-    'pericardium-fibrous': '#d9d1c4',
-    serous: '#d6dce6',
-    epicardium: '#e3cdc6',
-    endocardium: '#d9a7a3',
-    'blood-arterial': '#a3121b',
-    'blood-venous': '#4c2a74',
-    cortex: '#b39c96',
-    'cerebellar-cortex': '#b59791',
-    'white-matter': '#efe7d6',
-    nucleus: '#a98a8c',
-    brainstem: '#d3c2b2',
-    csf: '#7fd6e6',
-    choroid: '#b8636c',
-    dura: '#d8cfc2',
-    arachnoid: '#e6ebf0',
-    pia: '#d7a3a3',
-    sinus: '#5a4e9e',
+    // heart: deep red-brown muscle, pale elastic great arteries, dusky plum veins, red coronaries
+    myocardium: '#74291f',
+    'atrial-wall': '#7a3026',
+    papillary: '#74291f',
+    fat: '#bf9a62',
+    artery: '#a8322a',
+    'great-artery': '#9c6c64',
+    vein: '#57304a',
+    'pulmonary-artery': '#94645d',
+    'pulmonary-vein': '#7d4552',
+    conduction: '#ecc679',
+    nerve: '#eadcb4',
+    valve: '#d3a797',
+    chordae: '#ead8c6',
+    fibrous: '#eadfce',
+    'pericardium-fibrous': '#d8cabb',
+    serous: '#dcd6d6',
+    epicardium: '#e8d4cc',
+    endocardium: '#c99288',
+    'blood-arterial': '#8c1b1d',
+    'blood-venous': '#4b2238',
+    // brain: pink-beige cortex, cream white matter, natural grey-brown nuclei
+    cortex: '#d3a798',
+    'cerebellar-cortex': '#cf9e8e',
+    'white-matter': '#eee3d0',
+    nucleus: '#c7a196',
+    brainstem: '#dfcdb9',
+    csf: '#a8d8e2',
+    choroid: '#a8565d',
+    dura: '#d7c7b7',
+    arachnoid: '#e8e6e6',
+    pia: '#d6a59f',
+    sinus: '#5a3349',
     retina: '#4a221c',
-    sclera: '#e2dbd0',
+    sclera: '#e7ded2',
     cornea: '#dfe9f0',
     iris: '#7a5a3c'
   } as Record<string, string>,
 
   /** Cortex colouring palettes (Explore → cortex colouring). */
   maps: {
-    lobe: { frontal: '#c7956f', parietal: '#8fae7e', temporal: '#7fa3c4', occipital: '#b58bb8', limbic: '#d1b25c', insular: '#cc7d7d', cerebellum: '#9b9488' },
+    lobe: { frontal: '#dca29b', parietal: '#d9c08d', temporal: '#dd9a76', occipital: '#ae8ea9', limbic: '#cdb07e', insular: '#d48676', cerebellum: '#c79686' },
     function: {
       'primary-motor': '#d9694f',
       'primary-somatosensory': '#4f9ad9',
@@ -214,15 +203,16 @@ export const config = {
     unassigned: '#b9b2ad'
   } as { lobe: Record<string, string>; function: Record<string, string>; territory: Record<string, string>; unassigned: string },
 
-  /** Interface themes. The viewport background is a deep blue-grey in both. */
+  /** Interface themes. The backdrop is a warm, dark out-of-focus tissue field in both. */
   theme: {
-    dark: { viewport: '#1d2430', viewportEdge: '#141a23', ink: '#e8ecf1', muted: '#9aa6b4', panel: 'rgba(24, 30, 40, 0.86)', line: 'rgba(232, 236, 241, 0.12)', accent: '#e9c46a' },
-    light: { viewport: '#dfe4ea', viewportEdge: '#cbd2db', ink: '#18202b', muted: '#556170', panel: 'rgba(250, 251, 252, 0.92)', line: 'rgba(24, 32, 43, 0.12)', accent: '#9a6a00' }
+    dark: { viewport: '#24130f', viewportEdge: '#0b0706', ink: '#f3ebe4', muted: '#ab9c92', panel: 'rgba(22, 14, 12, 0.86)', line: 'rgba(243, 235, 228, 0.12)', accent: '#e3a679' },
+    light: { viewport: '#f1e7df', viewportEdge: '#ddcbbf', ink: '#2b1d18', muted: '#6d5c53', panel: 'rgba(250, 245, 241, 0.92)', line: 'rgba(43, 29, 24, 0.13)', accent: '#9c4f2c' }
   },
 
   /** Self-hosted, open-licence fonts (see README). */
   fonts: {
     sans: "'Instrument Sans Variable', 'Instrument Sans', system-ui, sans-serif",
+    /** titles, the view lists and reading text */
     serif: "'Source Serif 4 Variable', 'Source Serif 4', Georgia, serif",
     mono: "'IBM Plex Mono', ui-monospace, Menlo, monospace"
   },
@@ -230,24 +220,24 @@ export const config = {
   layers: {
     heart: [
       { id: 'pericardium', label: 'Pericardium', color: '#d9d1c4', peel: true, initial: 'off' },
-      { id: 'great-vessels', label: 'Great vessels', color: '#c8262c', peel: true, initial: 'on' },
-      { id: 'epicardium', label: 'Epicardium and fat', color: '#e2b65a', peel: true, initial: 'on' },
-      { id: 'coronary', label: 'Coronary vessels', color: '#c8262c', peel: true, initial: 'on' },
-      { id: 'myocardium', label: 'Myocardium', color: '#74201f', peel: true, initial: 'on' },
-      { id: 'endocardium', label: 'Endocardium', color: '#d9a7a3', peel: true, initial: 'on' },
+      { id: 'great-vessels', label: 'Great vessels', color: '#d7a596', peel: true, initial: 'on' },
+      { id: 'epicardium', label: 'Epicardium and fat', color: '#e0c992', peel: true, initial: 'on' },
+      { id: 'coronary', label: 'Coronary vessels', color: '#b23a2c', peel: true, initial: 'on' },
+      { id: 'myocardium', label: 'Myocardium', color: '#6b2a22', peel: true, initial: 'on' },
+      { id: 'endocardium', label: 'Endocardium', color: '#c99288', peel: true, initial: 'on' },
       { id: 'valves', label: 'Valves and chordae', color: '#e8d6c8', peel: true, initial: 'on' },
-      { id: 'conduction', label: 'Conduction system', color: '#f1e6a4', peel: true, initial: 'on' },
-      { id: 'blood', label: 'Blood pool', color: '#a3121b', peel: true, initial: 'off' }
+      { id: 'conduction', label: 'Conduction system', color: '#ecc679', peel: true, initial: 'on' },
+      { id: 'blood', label: 'Blood pool', color: '#8c1b1d', peel: true, initial: 'off' }
     ] as LayerConfig[],
     brain: [
       { id: 'dura', label: 'Dura and venous sinuses', color: '#d8cfc2', peel: true, initial: 'off' },
-      { id: 'arachnoid', label: 'Arachnoid and CSF', color: '#7fd6e6', peel: true, initial: 'off' },
+      { id: 'arachnoid', label: 'Arachnoid and CSF', color: '#a8d8e2', peel: true, initial: 'off' },
       { id: 'pia', label: 'Pia mater', color: '#d7a3a3', peel: true, initial: 'off' },
-      { id: 'cortex', label: 'Cortex', color: '#c9a7a3', peel: true, initial: 'on' },
+      { id: 'cortex', label: 'Cortex', color: '#d8b2a4', peel: true, initial: 'on' },
       { id: 'white-matter', label: 'White matter', color: '#efe7d6', peel: true, initial: 'on' },
-      { id: 'deep', label: 'Deep nuclei and brainstem', color: '#a98a8c', peel: true, initial: 'on' },
-      { id: 'ventricles', label: 'Ventricles', color: '#7fd6e6', peel: true, initial: 'on' },
-      { id: 'arteries', label: 'Arteries', color: '#c8262c', peel: false, initial: 'on' },
+      { id: 'deep', label: 'Deep nuclei and brainstem', color: '#c7a196', peel: true, initial: 'on' },
+      { id: 'ventricles', label: 'Ventricles', color: '#a8d8e2', peel: true, initial: 'on' },
+      { id: 'arteries', label: 'Arteries', color: '#b23a2c', peel: false, initial: 'on' },
       { id: 'nerves', label: 'Cranial nerves', color: '#efe3a8', peel: false, initial: 'on' }
     ] as LayerConfig[]
   },
@@ -269,41 +259,21 @@ export const config = {
     ] as SectionPlane[]
   },
 
+  /** Camera presets for the guided tours (src/data/tours.ts). */
   views: {
     heart: [
-      { id: 'anterior', label: 'Anterior', direction: [0.25, 0.1, 1], distance: 2.1 },
-      { id: 'coronary', label: 'Coronary circulation', direction: [0.1, 0.35, 1], distance: 2.1, layers: { pericardium: 'off', epicardium: 'ghost', coronary: 'on', myocardium: 'on' }, note: 'Dominance is set by the artery that gives the posterior descending branch. About 70% of people are right dominant; this model is right dominant.' },
-      {
-        id: 'valves-above',
-        label: 'Valves from above',
-        direction: [0.05, 1, 0.12],
-        distance: 1.8,
-        clip: 'base',
-        up: 'anterior',
-        valves: 'closed',
-        layers: { pericardium: 'off', 'great-vessels': 'on', epicardium: 'off', coronary: 'on', myocardium: 'on', endocardium: 'off', valves: 'on', conduction: 'off', blood: 'off' },
-        hide: ['heart.ra.wall', 'heart.la.wall', 'heart.svc', 'heart.ivc', 'heart.coronary-sinus', 'heart.pulmonary-vein.left-inferior', 'heart.pulmonary-vein.left-superior', 'heart.pulmonary-vein.right-inferior', 'heart.pulmonary-vein.right-superior', 'heart.aorta.arch', 'heart.aorta.descending', 'heart.pulmonary-artery.left', 'heart.pulmonary-artery.right',
-          // under the closed leaflets the chordae only show where a strand grazes through a cusp
-          'heart.chordae.mitral', 'heart.chordae.tricuspid'],
-        labels: [
-          { text: 'Pulmonary valve', at: 'valve:pulmonary' },
-          { text: 'Aortic valve', at: 'valve:aortic' },
-          { text: 'Mitral valve', at: 'valve:mitral' },
-          { text: 'Tricuspid valve', at: 'valve:tricuspid' }
-        ],
-        note: 'The base of the heart from above with the atria and great vessels cut away: pulmonary valve in front, aortic valve in the middle, mitral valve to the left and behind, tricuspid valve to the right. The fibrous skeleton holds all four, and the coronary arteries leave the aortic sinuses.'
-      },
-      { id: 'conduction', label: 'Conduction system', direction: [-0.6, 0.15, 1], distance: 2.1, layers: { pericardium: 'off', 'great-vessels': 'ghost', epicardium: 'off', coronary: 'off', myocardium: 'ghost', endocardium: 'off', valves: 'ghost', conduction: 'on' } }
+      { id: 'anterior', label: 'Anterior', direction: [0.25, 0.1, 1] },
+      { id: 'coronary', label: 'Coronary circulation', direction: [0.1, 0.35, 1] }
     ] as CameraView[],
     brain: [
-      { id: 'lateral', label: 'Left lateral', direction: [1, 0.15, 0.25], distance: 2.05 },
-      { id: 'superior', label: 'Superior', direction: [0.001, 1, 0.05], distance: 2.05 },
-      { id: 'inferior', label: 'Inferior (base)', direction: [0.001, -1, 0.15], distance: 2.05 },
-      { id: 'medial', label: 'Medial (right hemisphere)', direction: [1, 0.1, 0.05], distance: 2.05 }
+      { id: 'lateral', label: 'Left lateral', direction: [1, 0.15, 0.25] },
+      { id: 'superior', label: 'Superior', direction: [0.001, 1, 0.05] },
+      { id: 'inferior', label: 'Inferior (base)', direction: [0.001, -1, 0.15] },
+      { id: 'medial', label: 'Medial (right hemisphere)', direction: [1, 0.1, 0.05] }
     ] as CameraView[]
   },
 
-  /** What each physiology mode shows when it starts (leaving it restores the Explore layers). */
+  /** What each physiology mode shows when it starts (leaving it restores the open view's layers). */
   modePresets: {
     heart: {
       cycle: { layers: { pericardium: 'off', blood: 'off' }, plane: 'four-chamber' },

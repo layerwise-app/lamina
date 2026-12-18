@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
-import { LogoMark, Wordmark } from '~/components/Logo';
+import { LogoMark } from '~/components/Logo';
 import { cn } from '~/lib/utils';
 import { PoweredBy } from './PoweredBy';
 import { ThemeToggle } from './ThemeToggle';
@@ -14,14 +14,14 @@ const NAV = [
 
 export function SiteHeader({ className }: { className?: string }) {
   return (
-    <header className={cn('lm-no-print relative z-10 flex h-14 items-center gap-2 px-4 sm:px-6', className)}>
-      <Link to='/' className='flex items-center gap-2 rounded px-1 py-1 text-lm-ink' aria-label='Lamina home'>
-        <LogoMark size={24} />
-        <Wordmark className='text-[1rem]' />
+    <header className={cn('lm-no-print relative z-10 flex h-14 items-center gap-2 px-4 sm:px-6 lg:h-[4.5rem] lg:px-10', className)}>
+      <Link to='/' className='flex items-center gap-2.5 rounded px-1 py-1 text-lm-ink' aria-label='Lamina home'>
+        <LogoMark size={26} />
+        <span className='lm-serif text-[1.5rem] leading-none tracking-[-0.01em]'>Lamina</span>
       </Link>
       <nav aria-label='Main' className='ml-auto flex items-center gap-0.5 text-[0.875rem] sm:gap-1'>
         {NAV.map((n) => (
-          <Link key={n.to} to={n.to} className='rounded px-2 py-1 text-lm-muted hover:text-lm-ink' activeProps={{ className: 'text-lm-ink', 'aria-current': 'page' }}>
+          <Link key={n.to} to={n.to} className='rounded px-2 py-1 text-[0.9375rem] text-lm-muted hover:text-lm-ink' activeProps={{ className: 'text-lm-ink', 'aria-current': 'page' }}>
             {n.label}
           </Link>
         ))}

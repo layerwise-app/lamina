@@ -13,9 +13,9 @@ for diagnosis or treatment.
 
 | Page      | What it is                                                                 |
 | --------- | -------------------------------------------------------------------------- |
-| `/`       | Home: a beating heart and what a session looks like                         |
-| `/heart`  | Explore, Cardiac cycle, Blood flow, Electrical activation                   |
-| `/brain`  | Explore, CSF, Neuron (Hodgkin–Huxley), Pathways (visual and motor lesions) |
+| `/`       | Home: a beating heart and the brain on a full-bleed scene                   |
+| `/heart`  | 7 curated views; In motion: Cardiac cycle, Blood flow, Electrical activation |
+| `/brain`  | 7 curated views; In motion: CSF, Neuron (Hodgkin–Huxley), Pathways (visual and motor lesions) |
 | `/quiz`   | Identify and Locate, per organ and system, 10 questions a round             |
 | `/about`  | What the models are, and their limits                                       |
 | `/credits`| Attributions and licences                                                   |
@@ -38,14 +38,16 @@ can use the TypeScript 6 API, while `tsc` runs TypeScript 7 from
 ## Where things live
 
 ```
-src/config/lamina.config.ts   name, colours, fonts note, layer order, planes, views,
-                              mode presets, simulation defaults and presets, asset URLs
+src/config/lamina.config.ts   name, colours, fonts note, layer order, planes, tour camera
+                              presets, mode presets, simulation defaults and presets, asset URLs
+src/data/views.ts             the curated views (camera, cut, what shows, card and list texts)
 src/data/heart/               structure list (structures.ts) and texts (descriptions.ts)
 src/data/brain/               structures, texts, cortex maps, lesion tables (lesions.ts)
 src/data/tours.ts             guided tours
 src/data/quiz.ts              quiz sets
 src/sim/                      circulation, electrical activation, neuron, synapse models
 src/viewer/                   three.js engine, materials (TSL), organ loader, drivers
+src/atlas/                    atlas state, deep links, view resolution (views.ts), shortcuts
 src/components/               atlas shell, heart and brain panels, quiz, site chrome
 pipeline/                     model download, Blender build, compression, share images, icons
 public/models/                the built, compressed models (committed)
@@ -78,10 +80,68 @@ Everything below is typed, and `pnpm test` checks the data files. Run
   `initial` state (`on`, `off` or `ghost`).
 - `planes` lists the standard sections. `key` names the plane that the
   pipeline wrote into the model manifest (`meta.planes`).
-- `views` sets camera directions in model space: +X is patient left, +Y is
-  superior and +Z is anterior. `distance` is relative to the organ's size.
+- `views` holds the camera presets the guided tours fly to, as directions in
+  model space: +X is patient left, +Y is superior and +Z is anterior. The
+  curated views with cuts are in `src/data/views.ts` (below).
 - `modePresets` sets which layers and which plane each physiology mode opens
-  with.
+  with. A mode starts from the overview's layers and applies its preset on
+  top; going back restores the open view.
+
+### Curated views: `src/data/views.ts`
+
+The **Views** list on the left is data. The first view of each organ is its
+overview (Back and the breadcrumb return to it). Each `AtlasView` sets:
+
+- `menu`, `label` (small caps over the card title), `title` and `text` (2–4
+  sentences) for the list and the card, and 1 or 2 `next` links to another
+  view or to a mode (`{ label, view }` or `{ label, mode }`).
+- `camera`: a `direction`, or `face: true` to look square-on at the cut with
+  `up` at the top of the screen. `frame` fits chosen structures instead of
+  everything shown; `zoom`, `shift` and `tilt` adjust it.
+- `cut`: a plane from the model manifest (`meta.planes`), with `flip`, a
+  `slab` depth and an `offset`, all relative to the organ's size. `planes`
+  instead offers a small picker of `config.planes` (Imaging planes,
+  Sections).
+- `layers`, and `hide`, `ghost`, `show`, `highlight` and `unclipped` for
+  single structures; `tints` for soft natural colours that tell neighbours
+  apart (they are lit, so pick them a stop or two darker than the colour you
+  want to see); `labels` pinned to valves or landmarks; `valvesClosed`,
+  `glowConduction` and `cortex` colouring.
+- `entries`: the structures listed while the view is open. Clicking one
+  highlights it, frames it and opens its card. Give an entry its own `text`
+  (2–4 sentences), or leave it out to use the description of its one
+  structure (or of a left/right pair).
+
+Structures are referenced by mesh ID, by `group:<id>` (a group in
+`src/data/<organ>/structures.ts`, with its child groups) or by
+`group:<id>@l` / `@r` (one side). `hidden: true` keeps a view out of the list
+so that only a `next` link reaches it, like *Coronary vessels from behind*.
+
+Moving between views animates the camera and the cut together over about a
+second. Each view has a link (`/heart?view=chambers`, plus `&item=2` for a
+listed structure). `tests/views.test.ts` checks every reference, plane,
+label, link and text length.
+
+### Layout
+
+- The top bar holds the logo, Heart and Brain, search (⌘K), the Advanced
+  drawer, help, full screen and a ⋯ menu (tours, quiz, copy link, theme,
+  about, credits).
+- The left column lists the open view's structures, the views and the modes,
+  under collapsible small-caps headers. It can be hidden.
+- The right column is the card: a view, a structure, a mode's controls and
+  charts, or a tour step. It closes with ×.
+- Bottom right: zoom, recentre and a scale bar that follows the zoom. A
+  one-line hint fades after the first interaction.
+- The **Advanced** drawer (sliders icon, or `A`) holds the layer peel stack
+  and per-layer toggles, the section picker, the cortex colouring, isolate,
+  and the full structure tree with its filter.
+- Below 1024 px the views become a horizontal scroller under the top bar and
+  the card becomes a bottom sheet that starts collapsed to its title.
+- Keys: `⌘K` or `/` search, `←` `→` views, `↑` `↓` structures in the view,
+  `1` overview, `2`–`4` modes, `[` `]` peel, `P` plane, `A` Advanced,
+  `I` isolate, `F` focus, `R` recentre, `Space` play, `T` theme, `?` help,
+  `Esc` closes.
 
 ### Simulation defaults and presets: `config.simulation`
 
@@ -124,7 +184,8 @@ To **change a description**:
 2. Keep it to 2–4 sentences, written for a second-year student. Leave out
    anything you cannot check against a standard text.
 3. The new text appears on the structure card (click the structure, or find
-   it by name with ⌘K). Tours and quiz reviews open the same card.
+   it by name with ⌘K). Tours and quiz reviews open the same card. A view's
+   list can override it with its own entry `text`.
 
 ### Tours: `src/data/tours.ts`
 
@@ -184,14 +245,19 @@ node pipeline/icons.mjs        # favicons and app icons from public/logo.svg
 - **Stable IDs.** The build fails if a mesh has no structure entry or an entry
   has no mesh. `tests/models.test.ts` checks the same thing against the
   committed files.
-- **Compression** (`pipeline/optimize.mjs`): weld, quantize, rewind any
-  inward-facing surfaces, EXT_meshopt_compression, and three tileable KTX2
+- **Compression** (`pipeline/optimize.mjs`): weld, smooth coarse
+  silhouettes, quantize, rewind any inward-facing surfaces,
+  EXT_meshopt_compression, and three tileable KTX2
   textures: a tissue-detail map and two detail normal maps (wrinkles, fat
-  lobules, fine grain, soft relief). Each organ loads lazily, one layer file at a time, outer layers
-  first.
+  lobules, fine grain, soft relief). Coarse meshes (long edges for their
+  size, such as the papillary muscles, cavities, nodes and deep nuclei) get
+  one or two rounds of Phong subdivision with shared vertices, so they stay
+  closed for the section caps. Morphing leaflets and the cortical gyri, which
+  tile edge to edge, are left alone. Each organ loads lazily, one layer file
+  at a time, outer layers first.
 - **Budget**: every file must be under 20 MB and all models together under
   60 MB (`config.assets.budget`). Both the pipeline and the tests enforce it.
-  At present the models total about 15.5 MB.
+  At present the models total about 19.4 MB.
 
 ### Replacing a model
 
@@ -203,19 +269,36 @@ node pipeline/icons.mjs        # favicons and app icons from public/logo.svg
    Check the renders it prints, then run `pnpm test`.
 4. Commit `public/models/<organ>/` and `public/og/`.
 
+The link-preview images (`node pipeline/share.mjs`) are Cycles renders of the
+raw meshes in the app's tissue colours and warm lights, laid out in headless
+Chrome with the app's serif and colours. Tissues come from `src/data`, so a
+colour or tissue change needs only this step, not a rebuild.
+
 ## Rendering notes
 
-- Tissues are physically based: a studio environment (key, fill and rim
-  softboxes) with matching lights, a wrap-diffuse translucency term,
-  clearcoat on moist serous surfaces, triplanar detail normal maps, and muscle
-  striation following the baked fibre angle. Ambient occlusion is GTAO on
-  WebGPU and SSAO on WebGL 2, in the TSL post-processing chain.
-- Presets and sections fit what is on screen (the kept side of a cut, without
-  hidden structures) to about 65% of the free viewport height, centred between
-  the side panels.
+- Tissues use natural colours: red-brown myocardium, pale pinkish-tan aorta
+  and pulmonary trunk, dusky plum veins, soft yellow epicardial fat and
+  pink-beige cortex with fine surface vessels. Each is a TSL node material
+  with triplanar detail normals (muscle fibres, fat lobules, cortical
+  wrinkle), a wet clearcoat highlight, a wrap and rim term for soft
+  translucency, and subsurface colour. Ambient occlusion is GTAO on WebGPU
+  and SSAO on WebGL 2, in the TSL post-processing chain.
+- Lighting is a warm key, a soft fill and a warm rim (`LIGHTS` in
+  `src/viewer/materials.ts`) in a warm studio environment, with ACES Filmic
+  tone mapping. AgX looked washed out on these tissues.
+- Behind the organ is a dark, warm vignette with out-of-focus tissue folds
+  (`Backdrop.tsx`: two small 2D canvases painted once per theme, blurred in
+  CSS, with a slight parallax as the organ turns).
+- Inside a cut, surfaces behind the cut plane are shaded darker, so chambers
+  read as cavities. Cut faces show tissue: myocardium with its fibre streaks
+  and wall thickness, cortex as a grey ribbon around white matter.
+- Views and modes fit what is shown, solid or ghosted (on the kept side of a
+  cut, without hidden structures), to about 72% of the free viewport height,
+  centred between the side columns.
 
 - WebGPU is used where available, and WebGL 2 otherwise (`?renderer=webgl`
-  forces it). The two look the same apart from particle counts.
+  forces it). The two look the same apart from particle counts and the
+  ambient occlusion pass.
 - Blood cells, CSF particles and ions are instanced and advanced by TSL
   compute shaders. WebGL 2 runs them through transform feedback.
 - Section caps use the stencil buffer, one group per layer and tissue, drawn
@@ -224,16 +307,18 @@ node pipeline/icons.mjs        # favicons and app icons from public/logo.svg
 - Rendering pauses when the tab is hidden, and the resolution adapts to keep
   the frame rate up. With reduced motion, idle rotation stops and transitions
   become fades.
-- Deep links store the organ, mode, layers, peel, plane, selection, preset,
-  rhythm, lesions and camera. *Copy link* copies the current view.
+- Deep links store the organ, view, listed structure, mode, layers, peel,
+  plane, selection, preset, rhythm, lesions and camera. *Copy link* copies the
+  current view.
 
 ## Fonts
 
 All are self-hosted, under the SIL Open Font License 1.1:
 
-- **Instrument Sans**: labels and interface
-- **Source Serif 4**: descriptions and reading text
-- **IBM Plex Mono**: numbers and measurements
+- **Source Serif 4** (variable, with optical sizes): titles, the views list
+  and the wordmark
+- **Instrument Sans**: card text, labels and interface
+- **IBM Plex Mono**: numbers, measurements and the scale bar
 
 ## Attributions
 

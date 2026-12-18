@@ -3,7 +3,7 @@
 @import 'shadcn/tailwind.css';
 @import './design-system.css';
 @import '@fontsource-variable/instrument-sans';
-@import '@fontsource-variable/source-serif-4';
+@import '@fontsource-variable/source-serif-4/opsz.css';
 @import '@fontsource-variable/source-serif-4/opsz-italic.css';
 @import '@fontsource/ibm-plex-mono/400.css';
 @import '@fontsource/ibm-plex-mono/500.css';
@@ -146,8 +146,9 @@
 
 /* -------------------------------------------------------------------------- */
 /* Lamina                                                                      */
-/* Fonts: Instrument Sans (labels, UI), Source Serif 4 (descriptions), IBM    */
-/* Plex Mono (numbers). All SIL Open Font License, self-hosted via Fontsource. */
+/* Fonts: Source Serif 4 (titles, view lists, reading text), Instrument Sans  */
+/* (small UI text), IBM Plex Mono (numbers). All SIL Open Font License,       */
+/* self-hosted via Fontsource.                                                 */
 /* Colours mirror src/config/lamina.config.ts (theme).                         */
 /* -------------------------------------------------------------------------- */
 
@@ -159,68 +160,71 @@
   --font-serif: 'Source Serif 4 Variable', Georgia, serif;
   --radius: 0.375rem;
 
-  /* light theme (reading and printing) */
-  --background: #f4f6f8;
-  --foreground: #18202b;
-  --card: #fbfcfd;
-  --card-foreground: #18202b;
-  --popover: #fbfcfd;
-  --popover-foreground: #18202b;
-  --primary: #1d2430;
-  --primary-foreground: #f4f6f8;
-  --secondary: #e7ebf0;
-  --secondary-foreground: #18202b;
-  --muted: #e7ebf0;
-  --muted-foreground: #4f5b6a;
-  --accent: #e3e8ee;
-  --accent-foreground: #18202b;
-  --border: rgba(24, 32, 43, 0.14);
-  --input: rgba(24, 32, 43, 0.2);
-  --ring: #8a6100;
-  --lm-viewport: #dfe4ea;
-  --lm-viewport-edge: #c6ced8;
-  --lm-panel: rgba(250, 251, 252, 0.93);
-  --lm-line: rgba(24, 32, 43, 0.13);
-  --lm-accent: #8a6100;
-  --lm-accent-soft: rgba(138, 97, 0, 0.12);
-  --lm-ink: #18202b;
-  --lm-muted: #4f5b6a;
-  --lm-artery: #b3141c;
-  --lm-vein: #4d3f99;
-  --lm-csf: #127f94;
-  --lm-nerve: #8a7400;
+  /* light theme: warm paper, the same tissue backdrop washed pale */
+  --background: #f5eee8;
+  --foreground: #2b1d18;
+  --card: #fbf7f3;
+  --card-foreground: #2b1d18;
+  --popover: #fbf7f3;
+  --popover-foreground: #2b1d18;
+  --primary: #2b1d18;
+  --primary-foreground: #f5eee8;
+  --secondary: #ece2d9;
+  --secondary-foreground: #2b1d18;
+  --muted: #ece2d9;
+  --muted-foreground: #6d5c53;
+  --accent: #eadfd5;
+  --accent-foreground: #2b1d18;
+  --border: rgba(43, 29, 24, 0.14);
+  --input: rgba(43, 29, 24, 0.2);
+  --ring: #9c4f2c;
+  --lm-viewport: #f1e7df;
+  --lm-viewport-edge: #dccabd;
+  --lm-panel: rgba(250, 245, 241, 0.94);
+  --lm-line: rgba(43, 29, 24, 0.13);
+  --lm-accent: #9c4f2c;
+  --lm-accent-soft: rgba(156, 79, 44, 0.1);
+  --lm-ink: #2b1d18;
+  --lm-muted: #6d5c53;
+  --lm-artery: #a8302a;
+  --lm-vein: #6a3a5a;
+  --lm-csf: #2a7f90;
+  --lm-nerve: #8a6a10;
+  /* scrim behind text that sits on the 3D view */
+  --lm-scrim: rgba(241, 231, 223, 0.72);
 }
 
 .dark {
-  --background: #141a23;
-  --foreground: #e8ecf1;
-  --card: #1b222d;
-  --card-foreground: #e8ecf1;
-  --popover: #1b222d;
-  --popover-foreground: #e8ecf1;
-  --primary: #e8ecf1;
-  --primary-foreground: #141a23;
-  --secondary: #242c38;
-  --secondary-foreground: #e8ecf1;
-  --muted: #242c38;
-  --muted-foreground: #a3aebb;
-  --accent: #2a3340;
-  --accent-foreground: #e8ecf1;
-  --border: rgba(232, 236, 241, 0.12);
-  --input: rgba(232, 236, 241, 0.18);
-  --ring: #e9c46a;
-  --lm-viewport: #1d2430;
-  --lm-viewport-edge: #10151c;
-  --lm-panel: rgba(23, 29, 38, 0.88);
-  --lm-line: rgba(232, 236, 241, 0.12);
-  --lm-accent: #e9c46a;
-  --lm-accent-soft: rgba(233, 196, 106, 0.14);
-  --lm-ink: #e8ecf1;
-  --lm-muted: #a3aebb;
-  --lm-artery: #ef5a5f;
-  --lm-vein: #a99cf0;
-  --lm-csf: #7fd6e6;
-  --lm-nerve: #efe3a8;
+  --background: #100b09;
+  --foreground: #f3ebe4;
+  --card: #1a1210;
+  --card-foreground: #f3ebe4;
+  --popover: #1c1411;
+  --popover-foreground: #f3ebe4;
+  --primary: #f3ebe4;
+  --primary-foreground: #100b09;
+  --secondary: #2a1e1a;
+  --secondary-foreground: #f3ebe4;
+  --muted: #2a1e1a;
+  --muted-foreground: #ab9c92;
+  --accent: #30231e;
+  --accent-foreground: #f3ebe4;
+  --border: rgba(243, 235, 228, 0.12);
+  --input: rgba(243, 235, 228, 0.18);
+  --ring: #e3a679;
+  --lm-viewport: #24130f;
+  --lm-viewport-edge: #0b0706;
+  --lm-panel: rgba(22, 14, 12, 0.9);
+  --lm-line: rgba(243, 235, 228, 0.12);
+  --lm-accent: #e3a679;
+  --lm-accent-soft: rgba(227, 166, 121, 0.13);
+  --lm-ink: #f3ebe4;
+  --lm-muted: #ab9c92;
+  --lm-artery: #ef6a5c;
+  --lm-vein: #c08ab0;
+  --lm-csf: #8fd3e0;
+  --lm-nerve: #ecd9a0;
+  --lm-scrim: rgba(12, 7, 6, 0.55);
 }
 
 @theme inline {
@@ -317,9 +321,191 @@
 
 /* labels pinned to anatomy by a view (e.g. the four valves seen from above) */
 .lm-view-label {
-  background: color-mix(in oklab, var(--lm-panel) 82%, transparent);
+  color: var(--lm-ink);
+  font-size: 0.875rem;
+  line-height: 1;
+  padding: 0.3rem 0.6rem;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--lm-panel) 70%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  white-space: nowrap;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Atlas chrome: text sits on the backdrop, no boxed panels                     */
+/* -------------------------------------------------------------------------- */
+:root {
+  --lm-hover: rgba(43, 29, 24, 0.06);
+  --lm-text-shadow: 0 0 12px rgb(245 238 232 / 0.7);
+}
+.dark {
+  --lm-hover: rgba(243, 235, 228, 0.07);
+  --lm-text-shadow: 0 1px 10px rgb(10 5 4 / 0.7);
+}
+
+/* small caps group headers and card labels */
+.lm-caps {
+  font-size: 0.6875rem;
+  line-height: 1.2;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-weight: 600;
+  color: var(--lm-accent);
+}
+
+/* large serif titles (optical size follows the font size) */
+.lm-title {
+  font-family: var(--font-serif);
+  font-optical-sizing: auto;
+  font-weight: 400;
+  letter-spacing: -0.012em;
+  line-height: 1.06;
+}
+
+/* text over the scene keeps a soft halo so it reads on any part of the backdrop */
+.lm-on-scene {
+  text-shadow: var(--lm-text-shadow);
+}
+
+/* soft scrims behind the side columns */
+.lm-scrim-left {
+  background: linear-gradient(90deg, var(--lm-scrim) 0%, color-mix(in oklab, var(--lm-scrim) 55%, transparent) 55%, transparent 100%);
+}
+.lm-scrim-right {
+  background: linear-gradient(270deg, var(--lm-scrim) 0%, color-mix(in oklab, var(--lm-scrim) 55%, transparent) 55%, transparent 100%);
+}
+.lm-scrim-bottom {
+  background: linear-gradient(0deg, var(--lm-scrim) 0%, color-mix(in oklab, var(--lm-scrim) 60%, transparent) 60%, transparent 100%);
+}
+
+/* translucent pill (search, zoom) */
+.lm-glass {
+  background: color-mix(in oklab, var(--lm-panel) 62%, transparent);
   border: 1px solid var(--lm-line);
-  box-shadow: 0 1px 6px rgb(0 0 0 / 0.25);
+  backdrop-filter: blur(12px) saturate(1.1);
+  -webkit-backdrop-filter: blur(12px) saturate(1.1);
+}
+
+/* menus and the drawer */
+.lm-popover {
+  background: var(--lm-panel);
+  border: 1px solid var(--lm-line);
+  box-shadow: 0 18px 50px rgb(0 0 0 / 0.32);
+  backdrop-filter: blur(18px) saturate(1.1);
+  -webkit-backdrop-filter: blur(18px) saturate(1.1);
+}
+
+/* quiet toggles in the In motion panels: plain text, a hairline pill when on */
+.lm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.75rem;
+  line-height: 1.2;
+  color: var(--lm-muted);
+  transition: color 120ms ease, border-color 120ms ease, background-color 120ms ease;
+}
+.lm-chip:hover {
+  color: var(--lm-ink);
+}
+.lm-chip[aria-pressed='true'],
+.lm-chip[aria-checked='true'] {
+  color: var(--lm-ink);
+  border-color: color-mix(in oklab, var(--lm-accent) 55%, transparent);
+  background: var(--lm-accent-soft);
+}
+.lm-chip:disabled {
+  opacity: 0.4;
+}
+/* the one main action of a panel (play, stimulate) */
+.lm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklab, var(--lm-ink) 22%, transparent);
+  padding: 0.3rem 0.85rem;
+  font-size: 0.8125rem;
+  line-height: 1.2;
+  color: var(--lm-ink);
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+.lm-btn:hover {
+  border-color: var(--lm-accent);
+}
+.lm-btn[data-primary] {
+  border-color: color-mix(in oklab, var(--lm-accent) 70%, transparent);
+  background: var(--lm-accent-soft);
+}
+.lm-btn:disabled {
+  opacity: 0.4;
+}
+
+/* text links with an arrow ("next" links) */
+.lm-next {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--lm-accent);
+  font-size: 0.9375rem;
+  transition: gap 160ms ease, color 120ms ease;
+}
+.lm-next:hover {
+  gap: 0.7rem;
+  color: var(--lm-ink);
+}
+
+/* range inputs: a hairline track */
+.lm-range {
+  accent-color: var(--lm-accent);
+  height: 1rem;
+}
+
+/* hover name under the pointer */
+.lm-tip {
+  font-family: var(--font-serif);
+  font-size: 0.9375rem;
+  line-height: 1.15;
+  color: var(--lm-ink);
+  padding: 0.3rem 0.65rem;
+  border-radius: 0.5rem;
+  background: color-mix(in oklab, var(--lm-panel) 78%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 4px 18px rgb(0 0 0 / 0.25);
+  white-space: nowrap;
+}
+
+/* horizontal scrollers without a visible scrollbar (phones) */
+.lm-scroll-x {
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  mask-image: linear-gradient(90deg, transparent 0, #000 0.75rem, #000 calc(100% - 1.5rem), transparent 100%);
+}
+.lm-scroll-x::-webkit-scrollbar {
+  display: none;
+}
+
+/* thin scrollbars in the columns */
+.lm-scroll-y {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--lm-line) transparent;
+}
+
+/* the card and the hint fade in */
+.lm-fade-in {
+  animation: lm-fade-in 260ms ease both;
+}
+@keyframes lm-fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
 }
 
 /* the peel handle: a labelled pill that lights up under the pointer */

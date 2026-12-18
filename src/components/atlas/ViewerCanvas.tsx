@@ -3,20 +3,51 @@ import { config, type OrganKey } from '~/config/lamina.config';
 import { useAtlas, useAtlasContext } from '~/atlas/context';
 import { decodeState, encodeState } from '~/atlas/deeplink';
 import { extraLabels, structureById } from '~/atlas/structures';
-import { cn } from '~/lib/utils';
-import type { LabelLayout, Viewer } from '~/viewer/viewer';
+import { entryFor, viewById } from '~/atlas/views';
+import type { Viewer } from '~/viewer/viewer';
+import { Backdrop, type BackdropHandle, type BackdropKind } from './Backdrop';
+
+/** Screen space the side columns cover (CSS px): the organ centres in what is left. */
+export interface CanvasInsets {
+  /** left and right */
+  desktop: [number, number];
+  /** top and bottom on desktop (default none) */
+  desktopY?: [number, number];
+  mobileTop: number;
+  mobileBottom: number;
+}
 
 /**
  * Hosts the 3D viewer. The viewer code (three.js) is loaded after first
  * paint, so the page's text renders on the server and appears immediately.
  */
-export function ViewerCanvas({ organ, idleRotate = false, interactive = true, deepLink = true, panels = false, hoverLabels = true, insets, transparent = false }: { organ: OrganKey; idleRotate?: boolean; interactive?: boolean; deepLink?: boolean; panels?: boolean; hoverLabels?: boolean; insets?: { desktop: [number, number]; mobileBottom: number }; /** draw over the page's own background (home hero) */ transparent?: boolean }) {
+export function ViewerCanvas({
+  organ,
+  idleRotate = false,
+  interactive = true,
+  deepLink = true,
+  hoverLabels = true,
+  insets,
+  backdrop = organ,
+  only
+}: {
+  organ: OrganKey;
+  idleRotate?: boolean;
+  interactive?: boolean;
+  deepLink?: boolean;
+  hoverLabels?: boolean;
+  insets?: CanvasInsets;
+  /** the tissue field behind the organ; null draws over the page's own background */
+  backdrop?: BackdropKind | null;
+  /** load only these layers (the home page) */
+  only?: string[];
+}) {
   const ctx = useAtlasContext();
   const { store } = ctx;
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const labelRef = useRef<HTMLDivElement>(null);
-  const lineRef = useRef<SVGLineElement>(null);
-  const dotRef = useRef<SVGCircleElement>(null);
+  const backdropRef = useRef<BackdropHandle>(null);
+  const insetsRef = useRef(insets);
+  insetsRef.current = insets;
   const [attempt, setAttempt] = useState(0);
   const loading = useAtlas((s) => s.loading);
   const selected = useAtlas((s) => s.selected);
@@ -57,14 +88,19 @@ export function ViewerCanvas({ organ, idleRotate = false, interactive = true, de
               if (s.mode === 'pathways' || ctx.clickHandler.current) {
                 if (ctx.clickHandler.current?.(id)) return;
               }
-              if (id && structureById.has(id)) store.set({ selected: id, isolate: true });
-              else if (!id) store.set({ selected: null, isolate: false });
+              if (id && structureById.has(id)) {
+                // in a view, a click on one of its listed parts opens that entry's card
+                const view = s.mode === 'explore' && !s.tour ? viewById(organ, s.view) : undefined;
+                const entry = entryFor(organ, view, id);
+                const index = entry && view ? view.entries.indexOf(entry) : -1;
+                if (index >= 0 && view && view.id !== organ) store.set({ entry: index, selected: null, isolate: false, cardClosed: false });
+                else store.set({ selected: id, entry: null, isolate: false, cardClosed: false });
+              } else if (!id) store.set({ selected: null, entry: null, isolate: false });
             },
-            label: (layout) => placeLabel(layout, labelRef.current, lineRef.current, dotRef.current),
             plane: (offset) => store.set({ planeOffset: offset }),
             viewLabels: (labels) => setViewLabels(labels)
           },
-          { forceWebGL: params.get('renderer') === 'webgl', reducedMotion: reduced, idleRotate, interactive }
+          { forceWebGL: params.get('renderer') === 'webgl', reducedMotion: reduced, idleRotate, interactive, only }
         );
         if (disposed) {
           viewer.dispose();
@@ -74,17 +110,29 @@ export function ViewerCanvas({ organ, idleRotate = false, interactive = true, de
         for (const l of ctx.viewerListeners) l(viewer);
         store.set({ backend: viewer.backend });
         (window as unknown as { __lamina?: unknown }).__lamina = viewer;
-        unsubs.push(bindViewer(viewer, store, { facePlane: !link.camera }));
+        // keep the model centred between the side columns (desktop) or between the bars (phones)
+        const mq = window.matchMedia('(min-width: 1024px)');
+        const applyInsets = () => {
+          const ins = insetsRef.current;
+          if (!viewer || !ins) return;
+          if (mq.matches) viewer.engine.setInsets(ins.desktop[0], ins.desktop[1], ins.desktopY?.[1] ?? 0, ins.desktopY?.[0] ?? 0);
+          else viewer.engine.setInsets(0, 0, ins.mobileBottom, ins.mobileTop);
+        };
+        applyInsets();
+        mq.addEventListener('change', applyInsets);
+        unsubs.push(() => mq.removeEventListener('change', applyInsets));
+        insetListeners.current = applyInsets;
+        unsubs.push(bindViewer(viewer, store, { facePlane: !link.camera, keepCamera: !!link.camera }));
         const loadPromise = viewer.load(abort.signal);
-        if (panels || insets) {
-          // keep the model centred between the side panels (desktop) or above the bottom bar (phones)
-          const ins = insets ?? { desktop: [308, 364] as [number, number], mobileBottom: 48 };
-          const mq = window.matchMedia('(min-width: 1024px)');
-          const apply = () => (mq.matches ? viewer?.engine.setInsets(ins.desktop[0], ins.desktop[1], 0) : viewer?.engine.setInsets(0, 0, ins.mobileBottom));
-          apply();
-          mq.addEventListener('change', apply);
-          unsubs.push(() => mq.removeEventListener('change', apply));
-        }
+        // the far field turns a little with the camera
+        unsubs.push(
+          viewer.engine.onFrame(() => {
+            if (!viewer || !backdropRef.current) return;
+            const { camera, controls } = viewer.engine;
+            const d = camera.position.clone().sub(controls.target).normalize();
+            backdropRef.current.parallax(Math.atan2(d.x, d.z) / Math.PI, d.y);
+          })
+        );
         if (link.camera) {
           viewer.cameraTouched = true;
           const cam = link.camera;
@@ -99,7 +147,7 @@ export function ViewerCanvas({ organ, idleRotate = false, interactive = true, de
             clearTimeout(t);
             t = setTimeout(() => {
               if (!viewer) return;
-              const q = encodeState(store.get(), viewer.cameraState());
+              const q = encodeState(store.get(), viewer.userCamera ? viewer.cameraState() : null);
               const url = `${window.location.pathname}${q ? `?${q}` : ''}`;
               window.history.replaceState(window.history.state, '', url);
             }, 250);
@@ -117,6 +165,7 @@ export function ViewerCanvas({ organ, idleRotate = false, interactive = true, de
 
     return () => {
       disposed = true;
+      insetListeners.current = null;
       abort.abort();
       for (const u of unsubs) u();
       if (viewer) {
@@ -129,58 +178,51 @@ export function ViewerCanvas({ organ, idleRotate = false, interactive = true, de
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [organ, attempt]);
 
+  const insetListeners = useRef<(() => void) | null>(null);
+  const insetKey = insets ? [...insets.desktop, ...(insets.desktopY ?? []), insets.mobileTop, insets.mobileBottom].join(',') : '';
+  useEffect(() => {
+    insetListeners.current?.();
+  }, [insetKey]);
+
   const pct = loading.total ? Math.round((loading.loaded / loading.total) * 100) : 0;
   const hoverName = hoverLabels && hovered && hovered !== selected ? (structureById.get(hovered)?.name ?? extraLabels.get(hovered)) : null;
-  const selectedS = selected ? structureById.get(selected) : null;
 
   return (
-    <div className={cn('absolute inset-0 overflow-hidden', !transparent && 'lm-viewport')}>
-      <canvas ref={canvasRef} className='absolute inset-0 block h-full w-full touch-none outline-none' aria-label={`Interactive 3D model of the ${organ}. Drag to rotate, scroll or pinch to zoom, click a structure to select it.`} tabIndex={0} />
-      <svg className='pointer-events-none absolute inset-0 h-full w-full' aria-hidden>
-        <line ref={lineRef} stroke='var(--lm-accent)' strokeWidth={1} opacity={0} />
-        <circle ref={dotRef} r={2.5} fill='var(--lm-accent)' opacity={0} />
-      </svg>
-      <div ref={labelRef} className='pointer-events-none absolute left-0 top-0 max-w-[15rem] opacity-0' aria-hidden>
-        {selectedS ? (
-          <div className='border-l border-lm-accent py-0.5 pl-2'>
-            <div className='text-[0.8125rem] font-semibold leading-tight text-lm-ink'>{selectedS.name}</div>
-            {selectedS.latin ? <div className='lm-serif text-[0.75rem] italic leading-tight text-lm-muted'>{selectedS.latin}</div> : null}
-          </div>
-        ) : null}
-      </div>
+    <div className='absolute inset-0 overflow-hidden'>
+      {backdrop ? <Backdrop ref={backdropRef} kind={backdrop} /> : null}
+      <canvas ref={canvasRef} className='absolute inset-0 block h-full w-full touch-none outline-none' aria-label={`Interactive 3D model of the ${organ}. Drag to rotate, scroll or pinch to zoom, click a part to read about it.`} tabIndex={0} />
       {viewLabels?.map((l) =>
         l.visible ? (
           <div key={l.text} className='pointer-events-none absolute left-0 top-0' style={{ transform: `translate(${l.x}px, ${l.y}px) translate(-50%, -50%)` }}>
-            <span className='lm-view-label whitespace-nowrap rounded-sm px-1.5 py-0.5 text-[0.75rem] font-semibold text-lm-ink'>{l.text}</span>
+            <span className='lm-view-label lm-serif'>{l.text}</span>
           </div>
         ) : null
       )}
       {hoverName && hoverAt ? (
-        <div className='lm-panel pointer-events-none fixed z-30 rounded px-2 py-1 text-xs text-lm-ink' style={{ left: hoverAt.x + 14, top: hoverAt.y + 12 }}>
+        <div className='lm-tip pointer-events-none fixed z-40' style={{ left: hoverAt.x + 14, top: hoverAt.y + 12 }}>
           {hoverName}
         </div>
       ) : null}
       {!loading.done && !loading.error ? (
-        <div data-loading-overlay className='pointer-events-none absolute inset-x-0 bottom-24 flex justify-center md:bottom-10' role='status' aria-live='polite'>
-          <div className='lm-panel w-64 rounded-md px-3 py-2'>
-            <div className='flex items-baseline justify-between text-xs text-lm-muted'>
-              <span>{loading.total ? `Loading ${loading.layer ? layerLabel(organ, loading.layer) : 'model'}` : 'Starting the 3D view'}</span>
+        <div data-loading-overlay className='pointer-events-none absolute inset-x-0 bottom-28 flex justify-center lg:bottom-16' role='status' aria-live='polite'>
+          <div className='w-56 text-center'>
+            <div className='flex items-baseline justify-between text-[0.6875rem] tracking-wide text-lm-muted'>
+              <span>{loading.total ? `Loading the ${loading.layer ? layerLabel(organ, loading.layer) : 'model'}` : 'Starting the 3D view'}</span>
               <span className='lm-num'>{loading.total ? `${pct}%` : ''}</span>
             </div>
-            <div className='mt-1.5 h-0.5 overflow-hidden rounded bg-lm-line'>
+            <div className='mt-1.5 h-px overflow-hidden bg-lm-line'>
               <div className='h-full bg-lm-accent transition-[width] duration-150' style={{ width: `${pct}%` }} />
             </div>
-            {loading.total ? <div className='lm-num mt-1 text-[0.6875rem] text-lm-muted'>{(loading.loaded / 1048576).toFixed(1)} of {(loading.total / 1048576).toFixed(1)} MB</div> : null}
           </div>
         </div>
       ) : null}
       {loading.error ? (
         <div className='absolute inset-0 flex items-center justify-center p-6' role='alert'>
-          <div className='lm-panel max-w-sm rounded-md p-4'>
-            <div className='text-sm font-semibold text-lm-ink'>The 3D view could not start</div>
-            <p className='lm-serif mt-1 text-sm text-lm-muted'>{/[.!?]$/.test(loading.error) ? loading.error : `${loading.error}.`} If this keeps happening, your browser may not support WebGPU or WebGL 2. The text on this page still works.</p>
-            <button type='button' className='mt-3 rounded border border-lm-line px-3 py-1.5 text-sm text-lm-ink hover:bg-lm-accent-soft' onClick={() => setAttempt((a) => a + 1)}>
-              Try again
+          <div className='max-w-sm text-center'>
+            <div className='lm-serif text-[1.375rem] text-lm-ink'>The 3D view could not start</div>
+            <p className='mt-2 text-[0.875rem] leading-relaxed text-lm-muted'>{/[.!?]$/.test(loading.error) ? loading.error : `${loading.error}.`} If this keeps happening, your browser may not support WebGPU or WebGL 2. The text on this page still works.</p>
+            <button type='button' className='mt-4 text-[0.875rem] font-medium text-lm-accent hover:underline' onClick={() => setAttempt((a) => a + 1)}>
+              Try again →
             </button>
           </div>
         </div>
@@ -193,28 +235,4 @@ function layerLabel(organ: OrganKey, layer: string) {
   const label = config.layers[organ].find((l) => l.id === layer)?.label ?? layer.replace(/-/g, ' ');
   // lower-case the words for the running text, but keep abbreviations (CSF)
   return label.replace(/\b[A-Z][a-z]+\b/g, (w) => w.toLowerCase());
-}
-
-function placeLabel(layout: LabelLayout | null, box: HTMLDivElement | null, line: SVGLineElement | null, dot: SVGCircleElement | null) {
-  if (!box || !line || !dot) return;
-  if (!layout) {
-    box.style.opacity = '0';
-    line.setAttribute('opacity', '0');
-    dot.setAttribute('opacity', '0');
-    return;
-  }
-  const w = box.offsetWidth;
-  const x = layout.side === 'right' ? layout.box.x : layout.box.x - w;
-  box.style.transform = `translate(${x}px, ${layout.box.y}px)`;
-  box.style.opacity = '1';
-  const ly = layout.box.y + 10;
-  const lx = layout.side === 'right' ? layout.box.x - 2 : layout.box.x + 2;
-  line.setAttribute('x1', String(layout.anchor.x));
-  line.setAttribute('y1', String(layout.anchor.y));
-  line.setAttribute('x2', String(lx));
-  line.setAttribute('y2', String(ly));
-  line.setAttribute('opacity', '0.9');
-  dot.setAttribute('cx', String(layout.anchor.x));
-  dot.setAttribute('cy', String(layout.anchor.y));
-  dot.setAttribute('opacity', '1');
 }

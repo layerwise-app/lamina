@@ -1,7 +1,7 @@
 /**
- * Studio lighting environment: a dim, soft-gradient room with three
- * softboxes (a large warm key upper left, a cool fill to the right, a narrow
- * rim strip behind) and a faint overhead bounce. It is pre-filtered into a
+ * Studio lighting environment: a dim, warm room (as if inside the chest) with
+ * three softboxes (a large warm key upper left, a soft fill to the right, a
+ * narrow rim strip behind) and a faint overhead bounce. It is pre-filtered into a
  * PMREM so wet and glossy tissue picks up soft, believable highlights, the
  * way an anatomy photograph is lit.
  */
@@ -21,9 +21,9 @@ export function studioScene(): THREE.Scene {
   const room = new THREE.SphereGeometry(20, 48, 24);
   const pos = room.getAttribute('position');
   const colors = new Float32Array(pos.count * 3);
-  const below = new THREE.Color('#0d1016');
-  const band = new THREE.Color('#3a414d');
-  const above = new THREE.Color('#1b2029');
+  const below = new THREE.Color('#120806');
+  const band = new THREE.Color('#4a2c25');
+  const above = new THREE.Color('#231512');
   const c = new THREE.Color();
   for (let i = 0; i < pos.count; i++) {
     const y = pos.getY(i) / 20;
@@ -33,10 +33,10 @@ export function studioScene(): THREE.Scene {
   }
   room.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   scene.add(new THREE.Mesh(room, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
-  softbox(scene, 9, 7, [-8, 9, 10], '#fff3e6', 7); // key
-  softbox(scene, 8, 9, [12, 1.5, 6], '#dbe7ff', 2.2); // fill
-  softbox(scene, 14, 1.6, [1, 6, -12], '#ffffff', 6); // rim strip
-  softbox(scene, 10, 10, [0, 16, 0], '#e8ecf2', 1.1); // overhead bounce
-  softbox(scene, 12, 4, [0, -10, 6], '#3b3230', 1.0); // warm floor bounce
+  softbox(scene, 9, 7, [-8, 9, 10], '#ffe9d8', 7); // key
+  softbox(scene, 8, 9, [12, 1.5, 6], '#f3dcd4', 2.0); // fill
+  softbox(scene, 14, 1.6, [1, 6, -12], '#fff0e6', 6); // rim strip
+  softbox(scene, 10, 10, [0, 16, 0], '#f2e4dc', 1.0); // overhead bounce
+  softbox(scene, 12, 4, [0, -10, 6], '#5a2a20', 1.1); // warm floor bounce
   return scene;
 }

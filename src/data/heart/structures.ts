@@ -52,12 +52,12 @@ export const heartStructures: Structure[] = [
   s({ id: 'heart.epicardial-fat', name: 'Subepicardial fat', layer: 'epicardium', group: 'coverings', tissue: 'fat', synonyms: ['epicardial fat', 'epicardial adipose tissue'] }),
 
   // Great vessels -------------------------------------------------------------
-  s({ id: 'heart.aorta.ascending', name: 'Ascending aorta', latin: 'Aorta ascendens', layer: 'great-vessels', group: 'great-vessels', tissue: 'artery' }),
-  s({ id: 'heart.aorta.arch', name: 'Arch of aorta', latin: 'Arcus aortae', layer: 'great-vessels', group: 'great-vessels', tissue: 'artery' }),
-  s({ id: 'heart.aorta.descending', name: 'Thoracic aorta', latin: 'Aorta thoracica', layer: 'great-vessels', group: 'great-vessels', tissue: 'artery', synonyms: ['descending aorta'] }),
-  s({ id: 'heart.brachiocephalic-trunk', name: 'Brachiocephalic trunk', latin: 'Truncus brachiocephalicus', layer: 'great-vessels', group: 'great-vessels', tissue: 'artery' }),
-  s({ id: 'heart.left-common-carotid', name: 'Left common carotid artery', latin: 'Arteria carotis communis sinistra', layer: 'great-vessels', group: 'great-vessels', tissue: 'artery' }),
-  s({ id: 'heart.left-subclavian', name: 'Left subclavian artery', latin: 'Arteria subclavia sinistra', layer: 'great-vessels', group: 'great-vessels', tissue: 'artery' }),
+  s({ id: 'heart.aorta.ascending', name: 'Ascending aorta', latin: 'Aorta ascendens', layer: 'great-vessels', group: 'great-vessels', tissue: 'great-artery' }),
+  s({ id: 'heart.aorta.arch', name: 'Arch of aorta', latin: 'Arcus aortae', layer: 'great-vessels', group: 'great-vessels', tissue: 'great-artery' }),
+  s({ id: 'heart.aorta.descending', name: 'Thoracic aorta', latin: 'Aorta thoracica', layer: 'great-vessels', group: 'great-vessels', tissue: 'great-artery', synonyms: ['descending aorta'] }),
+  s({ id: 'heart.brachiocephalic-trunk', name: 'Brachiocephalic trunk', latin: 'Truncus brachiocephalicus', layer: 'great-vessels', group: 'great-vessels', tissue: 'great-artery' }),
+  s({ id: 'heart.left-common-carotid', name: 'Left common carotid artery', latin: 'Arteria carotis communis sinistra', layer: 'great-vessels', group: 'great-vessels', tissue: 'great-artery' }),
+  s({ id: 'heart.left-subclavian', name: 'Left subclavian artery', latin: 'Arteria subclavia sinistra', layer: 'great-vessels', group: 'great-vessels', tissue: 'great-artery' }),
   s({ id: 'heart.pulmonary-trunk', name: 'Pulmonary trunk', latin: 'Truncus pulmonalis', layer: 'great-vessels', group: 'great-vessels', tissue: 'pulmonary-artery' }),
   s({ id: 'heart.pulmonary-artery.right', name: 'Right pulmonary artery', latin: 'Arteria pulmonalis dextra', layer: 'great-vessels', group: 'great-vessels', tissue: 'pulmonary-artery' }),
   s({ id: 'heart.pulmonary-artery.left', name: 'Left pulmonary artery', latin: 'Arteria pulmonalis sinistra', layer: 'great-vessels', group: 'great-vessels', tissue: 'pulmonary-artery' }),

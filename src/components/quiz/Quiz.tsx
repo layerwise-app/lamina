@@ -7,7 +7,7 @@ import { Link } from '@tanstack/react-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AtlasProvider, useAtlasContext, useAtlasStore, useViewer, useAtlas } from '~/atlas/context';
 import { ViewerCanvas } from '~/components/atlas/ViewerCanvas';
-import { LogoMark, Wordmark } from '~/components/Logo';
+import { LogoMark } from '~/components/Logo';
 import { PoweredBy } from '~/components/site/PoweredBy';
 import { ThemeToggle } from '~/components/site/ThemeToggle';
 import { config } from '~/config/lamina.config';
@@ -152,7 +152,7 @@ function Round({ set, mode, questions, onAgain, onExit }: { set: QuizSet; mode: 
     (id: string, fly = true) => {
       if (!viewer) return;
       viewer.setGlow([id], 1);
-      if (fly) viewer.flyTo([id], undefined, 2.4);
+      if (fly) viewer.flyTo([id], undefined, 1.8);
     },
     [viewer]
   );
@@ -212,26 +212,27 @@ function Round({ set, mode, questions, onAgain, onExit }: { set: QuizSet; mode: 
 
   return (
     <div className='fixed inset-0 z-40 flex flex-col bg-[var(--lm-viewport-edge)] text-lm-ink'>
-      <header className='relative z-20 flex h-11 items-center gap-2 border-b border-lm-line bg-[var(--lm-panel)] px-3 backdrop-blur-md'>
-        <Link to='/' className='flex items-center gap-1.5 rounded px-1 py-1' aria-label='Lamina home'>
-          <LogoMark size={22} />
-          <Wordmark className='hidden text-[0.9375rem] sm:inline' />
+      <header className='lm-on-scene absolute inset-x-0 top-0 z-20 flex h-14 items-center gap-3 px-4 lg:h-[4.5rem] lg:px-10'>
+        <Link to='/' className='flex items-center gap-2.5 rounded px-1 py-1' aria-label='Lamina home'>
+          <LogoMark size={26} />
+          <span className='lm-serif hidden text-[1.5rem] leading-none sm:inline'>Lamina</span>
         </Link>
-        <span className='ml-2 truncate text-[0.8125rem] text-lm-muted'>
+        <span className='ml-2 truncate text-[0.875rem] text-lm-muted'>
           Quiz · {set.label} · {mode === 'identify' ? 'Identify' : 'Locate'}
         </span>
         <div className='ml-auto flex items-center gap-1'>
-          <button type='button' onClick={onExit} className='rounded px-2 py-1 text-[0.8125rem] text-lm-muted hover:text-lm-ink'>
+          <button type='button' onClick={onExit} className='rounded px-2 py-1 text-[0.875rem] text-lm-muted hover:text-lm-ink'>
             Leave
           </button>
           <ThemeToggle />
         </div>
       </header>
-      <div className='relative min-h-0 flex-1'>
+      <div className='absolute inset-0'>
         <div className='absolute inset-0'>
-          <ViewerCanvas organ={set.organ} deepLink={false} hoverLabels={finished || answered} insets={{ desktop: [0, 400], mobileBottom: 230 }} />
+          <ViewerCanvas organ={set.organ} deepLink={false} hoverLabels={finished || answered} insets={{ desktop: [80, 460], mobileTop: 56, mobileBottom: 280 }} />
         </div>
-        <aside aria-label='Question' className='lm-panel absolute inset-x-0 bottom-0 max-h-[55%] overflow-y-auto rounded-t-lg p-4 lg:inset-x-auto lg:bottom-3 lg:right-3 lg:top-3 lg:max-h-none lg:w-[24rem] lg:rounded-md'>
+        <div className='lm-scrim-right pointer-events-none absolute inset-y-0 right-0 hidden w-[30rem] lg:block' aria-hidden />
+        <aside aria-label='Question' className='lm-popover lm-on-scene absolute inset-x-0 bottom-0 max-h-[55%] overflow-y-auto rounded-t-[1.25rem] border-x-0 border-b-0 p-5 lg:inset-x-auto lg:bottom-8 lg:right-0 lg:top-[4.5rem] lg:max-h-none lg:w-[26rem] lg:rounded-none lg:!border-0 lg:!bg-transparent lg:pl-4 lg:pr-10 lg:!shadow-none lg:![backdrop-filter:none]'>
           {!finished ? (
             <div aria-live='polite'>
               <div className='flex items-center justify-between text-[0.75rem] text-lm-muted'>
@@ -245,13 +246,13 @@ function Round({ set, mode, questions, onAgain, onExit }: { set: QuizSet; mode: 
               </div>
               {mode === 'identify' ? (
                 <>
-                  <h1 className='mt-4 text-[1.125rem] font-semibold'>Which structure is glowing?</h1>
+                  <h1 className='lm-title mt-5 text-[2rem]'>Which structure is glowing?</h1>
                   <div className='mt-3 grid gap-1.5'>
                     {(q.choices ?? []).map((c) => {
                       const isAnswer = answered && c === q.structureId;
                       const isWrong = answered && last?.given === c && !last.correct;
                       return (
-                        <button key={c} type='button' disabled={answered} onClick={() => answer(c)} className={cn('rounded-md border px-3 py-2 text-left text-[0.875rem]', isAnswer ? 'border-[var(--lm-series-lv)] bg-[color-mix(in_oklab,var(--lm-series-lv)_14%,transparent)]' : isWrong ? 'border-[var(--lm-series-ao)] bg-[color-mix(in_oklab,var(--lm-series-ao)_12%,transparent)]' : 'border-lm-line hover:border-lm-accent', answered && !isAnswer && !isWrong && 'opacity-60')}>
+                        <button key={c} type='button' disabled={answered} onClick={() => answer(c)} className={cn('rounded-lg border px-3.5 py-2.5 text-left text-[0.9375rem] transition-colors', isAnswer ? 'border-[var(--lm-series-lv)] bg-[color-mix(in_oklab,var(--lm-series-lv)_14%,transparent)]' : isWrong ? 'border-[var(--lm-series-ao)] bg-[color-mix(in_oklab,var(--lm-series-ao)_12%,transparent)]' : 'border-lm-line hover:border-lm-accent', answered && !isAnswer && !isWrong && 'opacity-60')}>
                           {quizLabel(c)}
                           {isAnswer ? <span className='ml-2 text-[0.75rem] text-lm-muted'>correct answer</span> : null}
                           {isWrong ? <span className='ml-2 text-[0.75rem] text-lm-muted'>your answer</span> : null}
@@ -262,7 +263,7 @@ function Round({ set, mode, questions, onAgain, onExit }: { set: QuizSet; mode: 
                 </>
               ) : (
                 <>
-                  <h1 className='mt-4 text-[1.125rem] font-semibold'>Click the {quizLabel(q.structureId).replace(/^[A-Z]/, (m) => m.toLowerCase())}</h1>
+                  <h1 className='lm-title mt-5 text-[2rem]'>Click the {quizLabel(q.structureId).replace(/^[A-Z]/, (m) => m.toLowerCase())}</h1>
                   <p className='mt-1 text-[0.8125rem] text-lm-muted'>Rotate and zoom as you need. Names appear after you answer.</p>
                   {!answered ? (
                     <button type='button' onClick={() => answer(null)} className='mt-3 text-[0.75rem] text-lm-muted underline underline-offset-2 hover:text-lm-ink'>
@@ -275,7 +276,7 @@ function Round({ set, mode, questions, onAgain, onExit }: { set: QuizSet; mode: 
                 <div className='mt-4'>
                   <p className={cn('text-[0.9375rem] font-medium')}>{last?.correct ? 'Correct.' : mode === 'locate' && last?.given ? `Not quite: you clicked the ${quizLabel(last.given).replace(/^[A-Z]/, (m) => m.toLowerCase())}.` : `The answer is the ${quizLabel(q.structureId).replace(/^[A-Z]/, (m) => m.toLowerCase())}.`}</p>
                   {mode === 'locate' && !last?.correct ? <p className='mt-1 text-[0.8125rem] text-lm-muted'>The {quizLabel(q.structureId).replace(/^[A-Z]/, (m) => m.toLowerCase())} is glowing.</p> : null}
-                  <button ref={nextRef} type='button' onClick={next} className='mt-3 rounded-md bg-lm-ink px-4 py-2 text-[0.875rem] font-medium text-[var(--lm-viewport-edge)]'>
+                  <button ref={nextRef} type='button' onClick={next} className='lm-btn mt-4' data-primary>
                     {index + 1 < questions.length ? 'Next question' : 'See your score'}
                   </button>
                 </div>
@@ -283,8 +284,8 @@ function Round({ set, mode, questions, onAgain, onExit }: { set: QuizSet; mode: 
             </div>
           ) : (
             <div aria-live='polite'>
-              <p className='lm-eyebrow'>Round complete</p>
-              <h1 className='mt-1 text-[1.5rem] font-semibold'>
+              <p className='lm-caps'>Round complete</p>
+              <h1 className='lm-title mt-2 text-[2.5rem]'>
                 <span className='lm-num'>{score}</span> out of {questions.length}
               </h1>
               <p className='text-[0.8125rem] text-lm-muted'>{best !== null ? `Best for this set: ${Math.max(best, score)}/10` : ''}</p>
@@ -315,10 +316,10 @@ function Round({ set, mode, questions, onAgain, onExit }: { set: QuizSet; mode: 
                 <p className='lm-serif mt-3'>No mistakes. Try the other question type, or another set.</p>
               )}
               <div className='mt-5 flex flex-wrap gap-2'>
-                <button type='button' onClick={onAgain} className='rounded-md bg-lm-ink px-4 py-2 text-[0.875rem] font-medium text-[var(--lm-viewport-edge)]'>
+                <button type='button' onClick={onAgain} className='lm-btn' data-primary>
                   Another round
                 </button>
-                <button type='button' onClick={onExit} className='rounded-md border border-lm-line px-4 py-2 text-[0.875rem]'>
+                <button type='button' onClick={onExit} className='lm-btn'>
                   Choose a set
                 </button>
               </div>

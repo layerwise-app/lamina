@@ -1,42 +1,7 @@
-import { useAtlas, useAtlasStore, useViewer } from '~/atlas/context';
+import { useAtlas, useAtlasStore } from '~/atlas/context';
 import type { CortexColoring } from '~/atlas/store';
-import { config, type LayerState } from '~/config/lamina.config';
+import { config } from '~/config/lamina.config';
 import { functionalLegend, lobeLegend, territoryLegend } from '~/data/brain/cortex-maps';
-import { cn } from '~/lib/utils';
-
-/** Standard and system views (coronary circulation, valves from above, conduction only). */
-export function ViewsPicker() {
-  const store = useAtlasStore();
-  const viewer = useViewer();
-  const organ = useAtlas((s) => s.organ);
-  const current = useAtlas((s) => s.view);
-  const views = config.views[organ];
-  const choose = (id: string) => {
-    const v = views.find((x) => x.id === id)!;
-    const s = store.get();
-    const layers: Record<string, LayerState> = {};
-    for (const l of config.layers[organ]) layers[l.id] = v.layers?.[l.id] ?? (current && views.find((x) => x.id === current)?.layers ? l.initial : s.layers[l.id]);
-    store.set({ view: id, layers, peel: 0, selected: null, isolate: false, plane: null });
-    viewer?.setHidden(v.hide ?? []);
-    viewer?.setView(id);
-  };
-  const note = views.find((v) => v.id === current)?.note;
-  return (
-    <section aria-labelledby='views-h'>
-      <h2 id='views-h' className='lm-eyebrow'>
-        Views
-      </h2>
-      <div className='mt-1.5 flex flex-wrap gap-1'>
-        {views.map((v) => (
-          <button key={v.id} type='button' onClick={() => choose(v.id)} aria-pressed={current === v.id} className={cn('rounded border px-2 py-1 text-[0.75rem]', current === v.id ? 'border-lm-accent bg-lm-accent-soft text-lm-ink' : 'border-lm-line text-lm-muted hover:text-lm-ink')}>
-            {v.label}
-          </button>
-        ))}
-      </div>
-      {note ? <p className='lm-serif mt-1.5 text-[0.8125rem] leading-snug text-lm-muted'>{note}</p> : null}
-    </section>
-  );
-}
 
 const CORTEX_OPTIONS: { id: CortexColoring; label: string }[] = [
   { id: 'none', label: 'Tissue' },
@@ -58,12 +23,12 @@ export function CortexPicker() {
           : [];
   return (
     <section aria-labelledby='cortex-h'>
-      <h2 id='cortex-h' className='lm-eyebrow'>
+      <h2 id='cortex-h' className='lm-caps'>
         Colour the cortex by
       </h2>
       <div className='mt-1.5 flex flex-wrap gap-1' role='radiogroup' aria-label='Cortex colouring'>
         {CORTEX_OPTIONS.map((o) => (
-          <button key={o.id} type='button' role='radio' aria-checked={cortex === o.id} onClick={() => store.set({ cortex: o.id })} className={cn('rounded border px-2 py-1 text-[0.75rem]', cortex === o.id ? 'border-lm-accent bg-lm-accent-soft text-lm-ink' : 'border-lm-line text-lm-muted hover:text-lm-ink')}>
+          <button key={o.id} type='button' role='radio' aria-checked={cortex === o.id} onClick={() => store.set({ cortex: o.id })} className='lm-chip'>
             {o.label}
           </button>
         ))}

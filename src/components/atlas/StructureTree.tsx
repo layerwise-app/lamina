@@ -28,7 +28,7 @@ export function StructureTree() {
   const tissueColor = (s: Structure) => config.tissue[s.tissue] ?? '#999';
 
   const pick = (id: string) => {
-    store.set({ selected: id, isolate: true });
+    store.set({ selected: id, entry: null, isolate: true, cardClosed: false });
     viewer?.flyTo([id], undefined, 1.6);
   };
 
@@ -65,7 +65,7 @@ export function StructureTree() {
                   type='button'
                   onClick={() => pick(s.id)}
                   aria-current={selected === s.id ? 'true' : undefined}
-                  className={cn('flex w-full items-center gap-1.5 rounded py-[3px] pr-1 text-left text-[0.75rem] hover:bg-lm-accent-soft', selected === s.id ? 'bg-lm-accent-soft text-lm-ink' : 'text-lm-muted hover:text-lm-ink')}
+                  className={cn('flex w-full items-center gap-1.5 rounded py-[3px] pr-1 text-left text-[0.75rem] hover:bg-[var(--lm-hover)]', selected === s.id ? 'bg-lm-accent-soft text-lm-ink' : 'text-lm-muted hover:text-lm-ink')}
                   style={{ paddingLeft: depth * 10 + 14 }}
                 >
                   <span className='h-2 w-2 shrink-0 rounded-full' style={{ background: tissueColor(s) }} aria-hidden />
@@ -82,7 +82,7 @@ export function StructureTree() {
 
   return (
     <section aria-labelledby='tree-h' className='flex min-h-0 flex-col'>
-      <h2 id='tree-h' className='lm-eyebrow'>
+      <h2 id='tree-h' className='lm-caps'>
         Structures
       </h2>
       <input
@@ -91,7 +91,7 @@ export function StructureTree() {
         onChange={(e) => setQ(e.target.value)}
         placeholder='Filter by name or Latin'
         aria-label='Filter structures'
-        className='mt-1.5 h-7 w-full rounded border border-lm-line bg-transparent px-2 text-[0.75rem] text-lm-ink placeholder:text-lm-muted/80'
+        className='mt-2 h-8 w-full rounded-full border border-lm-line bg-transparent px-3 text-[0.8125rem] text-lm-ink placeholder:text-lm-muted/80'
       />
       <ul className='mt-1.5 min-h-0 flex-1 overflow-y-auto pr-1'>{roots.map((g) => renderGroup(g.id, g.label, 0))}</ul>
     </section>

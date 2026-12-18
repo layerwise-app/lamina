@@ -29,7 +29,16 @@ export interface AtlasState {
   selected: string | null;
   hovered: string | null;
   isolate: boolean;
-  view: string | null;
+  /** the curated view (src/data/views.ts); the organ overview by default */
+  view: string;
+  /** index of the open entry in the view's structure list */
+  entry: number | null;
+  /** the student closed the card (it opens again on the next selection) */
+  cardClosed: boolean;
+  /** left column shown (it can be hidden) */
+  navOpen: boolean;
+  /** the Advanced drawer (layers, sections, colours, structure tree) */
+  advanced: boolean;
   cortex: CortexColoring;
   // heart physiology
   preset: string;
@@ -53,8 +62,8 @@ export interface AtlasState {
   // viewer status
   loading: LoadingState;
   backend: 'webgpu' | 'webgl' | null;
-  /** panels on small screens */
-  sheet: 'none' | 'layers' | 'info' | 'mode';
+  /** the card on small screens: collapsed to its title, or open */
+  sheet: 'none' | 'open';
 }
 
 type Listener = () => void;
@@ -103,7 +112,11 @@ export function initialAtlasState(organ: OrganKey): AtlasState {
     selected: null,
     hovered: null,
     isolate: false,
-    view: null,
+    view: organ,
+    entry: null,
+    cardClosed: false,
+    navOpen: true,
+    advanced: false,
     cortex: 'none',
     preset: 'healthy',
     controls: { ...config.simulation.heart.defaults },

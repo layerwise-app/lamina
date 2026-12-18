@@ -192,7 +192,7 @@ export function NeuronStageView() {
         style={{ visibility: 'hidden' }}
         aria-pressed={synapseView}
         onClick={() => {
-          store.set({ synapseView: true, sheet: window.matchMedia('(min-width: 1024px)').matches ? 'none' : 'mode' });
+          store.set({ synapseView: true, sheet: window.matchMedia('(min-width: 1024px)').matches ? 'none' : 'open' });
           window.setTimeout(() => document.getElementById('lm-synapse')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
         }}
         className='lm-nmj-button absolute left-0 top-0 z-[2] flex items-center gap-1.5 whitespace-nowrap rounded-full border border-lm-accent bg-[color-mix(in_oklab,var(--lm-bg)_82%,transparent)] px-2.5 py-1 text-[0.75rem] text-lm-ink shadow-sm backdrop-blur-sm hover:bg-lm-accent-soft'
@@ -207,7 +207,7 @@ export function NeuronStageView() {
       </div>
       {error ? (
         <div className='absolute inset-0 flex items-center justify-center p-6' role='alert'>
-          <div className='lm-panel max-w-sm rounded-md p-4 text-sm'>The neuron view could not start: {error}</div>
+          <div className='max-w-sm p-4 text-sm'>The neuron view could not start: {error}</div>
         </div>
       ) : null}
     </div>
@@ -271,19 +271,19 @@ export function NeuronPanel() {
 
   return (
     <div className='space-y-4'>
-      <Header eyebrow='Brain · Neuron' title='An action potential, compartment by compartment'>
+      <Header eyebrow='In motion · Neuron' title='An action potential, compartment by compartment'>
         A Hodgkin–Huxley model of a myelinated motor axon: sodium channels open, the membrane depolarizes, potassium channels repolarize it, and the impulse jumps from node to node of Ranvier.
       </Header>
       <div className='flex flex-wrap items-center gap-2'>
-        <button type='button' onClick={() => store.set({ playing: !playing })} className='min-w-[4.25rem] rounded border border-lm-line px-2 py-1 text-[0.8125rem] hover:border-lm-accent'>
+        <button type='button' onClick={() => store.set({ playing: !playing })} className='lm-btn min-w-[4.5rem]'>
           {playing ? 'Pause' : 'Play'}
         </button>
-        <button type='button' onClick={() => runtime.stimulate()} className='rounded border border-lm-accent bg-lm-accent-soft px-2 py-1 text-[0.8125rem]'>
+        <button type='button' onClick={() => runtime.stimulate()} className='lm-btn' data-primary>
           Stimulate
         </button>
-        <div role='group' aria-label='Slow motion' className='flex rounded border border-lm-line'>
+        <div role='group' aria-label='Slow motion' className='flex gap-0.5'>
           {[0.25, 1, 4].map((s) => (
-            <button key={s} type='button' aria-pressed={speed === s} onClick={() => store.set({ speed: s })} title={`${s} ms of model time per second`} className='lm-num px-2 py-1 text-[0.75rem] text-lm-muted aria-pressed:bg-lm-accent-soft aria-pressed:text-lm-ink'>
+            <button key={s} type='button' aria-pressed={speed === s} onClick={() => store.set({ speed: s })} title={`${s} ms of model time per second`} className='lm-chip lm-num'>
               {s} ms/s
             </button>
           ))}
@@ -305,7 +305,7 @@ export function NeuronPanel() {
         </div>
       </dl>
 
-      <div id='lm-synapse' className='scroll-mt-4 rounded-md border border-lm-line p-3'>
+      <div id='lm-synapse' className='scroll-mt-4 border-y border-lm-line py-3'>
         <label className='flex cursor-pointer items-center justify-between gap-3 text-[0.875rem]'>
           <span>
             Synapse: the neuromuscular junction
@@ -321,9 +321,9 @@ export function NeuronPanel() {
         <Range label='Stimulus' unit='× threshold' value={controls.stimulus} range={N.ranges.stimulus} step={0.05} onChange={(v) => set({ stimulus: v })} format={(v) => v.toFixed(2)} />
         <div>
           <p className='text-[0.8125rem]'>Myelin</p>
-          <div role='radiogroup' aria-label='Myelin' className='mt-1 flex rounded border border-lm-line'>
+          <div role='radiogroup' aria-label='Myelin' className='mt-1 flex gap-0.5'>
             {(['normal', 'thinned', 'off'] as MyelinState[]).map((m) => (
-              <button key={m} type='button' role='radio' aria-checked={controls.myelin === m} onClick={() => set({ myelin: m })} className='flex-1 px-2 py-1 text-[0.75rem] text-lm-muted aria-checked:bg-lm-accent-soft aria-checked:text-lm-ink'>
+              <button key={m} type='button' role='radio' aria-checked={controls.myelin === m} onClick={() => set({ myelin: m })} className='lm-chip'>
                 {m === 'normal' ? 'Normal' : m === 'thinned' ? 'Thinned (MS)' : 'None'}
               </button>
             ))}
@@ -335,7 +335,7 @@ export function NeuronPanel() {
           <div className='flex-1'>
             <Range label='Second stimulus after' unit='ms' value={interval} range={[0.5, 10]} step={0.5} onChange={setIntervalMs} format={(v) => v.toFixed(1)} />
           </div>
-          <button type='button' onClick={pair} className='rounded border border-lm-line px-2 py-1 text-[0.75rem] hover:border-lm-accent'>
+          <button type='button' onClick={pair} className='lm-chip'>
             Stimulate twice
           </button>
         </div>
@@ -364,7 +364,7 @@ function Range({ label, hint, unit, value, range, step, onChange, format }: { la
           {format(value)} <span className='text-lm-muted'>{unit}</span>
         </span>
       </div>
-      <input id={id} type='range' min={range[0]} max={range[1]} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} className='mt-1 w-full accent-[var(--lm-accent)]' />
+      <input id={id} type='range' min={range[0]} max={range[1]} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} className='lm-range mt-1 w-full' />
     </div>
   );
 }

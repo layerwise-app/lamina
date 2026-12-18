@@ -111,9 +111,9 @@ export function BrainModePanel() {
 export function Header({ eyebrow, title, children }: { eyebrow: string; title: string; children?: ReactNode }) {
   return (
     <div>
-      <p className='lm-eyebrow'>{eyebrow}</p>
-      <h2 className='mt-1 text-[1.125rem] font-semibold leading-tight'>{title}</h2>
-      {children ? <p className='lm-serif mt-1.5 text-[0.875rem] leading-snug text-lm-muted'>{children}</p> : null}
+      <p className='lm-caps pr-10'>{eyebrow}</p>
+      <h2 className='lm-title mt-2 text-[1.875rem]'>{title}</h2>
+      {children ? <p className='mt-3 text-[0.875rem] leading-relaxed text-lm-ink/80'>{children}</p> : null}
     </div>
   );
 }
@@ -123,7 +123,7 @@ function CsfPanel() {
   const blocked = useAtlas((s) => s.csfBlock);
   return (
     <div className='space-y-4'>
-      <Header eyebrow='Brain · CSF' title='Where cerebrospinal fluid goes'>
+      <Header eyebrow='In motion · CSF' title='Where cerebrospinal fluid goes'>
         The choroid plexus secretes CSF into the lateral ventricles. It passes through the interventricular foramina into the third ventricle, down the cerebral aqueduct into the fourth, out through the median and lateral apertures into the subarachnoid space, and back into venous blood through the arachnoid granulations of the superior sagittal sinus.
       </Header>
       <ol className='space-y-1 text-[0.8125rem]'>
@@ -134,7 +134,7 @@ function CsfPanel() {
           </li>
         ))}
       </ol>
-      <div className='rounded-md border border-lm-line p-3'>
+      <div className='border-y border-lm-line py-3'>
         <label className='flex cursor-pointer items-center justify-between gap-3 text-[0.875rem]'>
           <span>Block the cerebral aqueduct</span>
           <input type='checkbox' checked={blocked} onChange={(e) => store.set({ csfBlock: e.target.checked })} className='size-4 accent-[var(--lm-accent)]' />
@@ -158,14 +158,14 @@ function PathwaysPanel() {
   const list = pathway === 'visual' ? visualLesions : motorLesions;
   return (
     <div className='space-y-4'>
-      <Header eyebrow='Brain · Pathways' title={pathway === 'visual' ? 'The visual pathway' : 'The corticospinal tract'}>
+      <Header eyebrow='In motion · Pathways' title={pathway === 'visual' ? 'The visual pathway' : 'The corticospinal tract'}>
         {pathway === 'visual'
           ? 'From the retina through the optic nerve, chiasm and tract to the lateral geniculate nucleus, then by the optic radiation (with Meyer’s loop in the temporal lobe) to the calcarine cortex.'
           : 'From the primary motor cortex through the corona radiata, the posterior limb of the internal capsule, the crus cerebri, the basilar pons and the medullary pyramid, crossing at the pyramidal decussation into the lateral corticospinal tract.'}
       </Header>
-      <div role='group' aria-label='Pathway' className='flex rounded border border-lm-line text-[0.8125rem]'>
+      <div role='group' aria-label='Pathway' className='flex gap-1'>
         {(['visual', 'motor'] as const).map((p) => (
-          <button key={p} type='button' aria-pressed={pathway === p} onClick={() => store.set({ pathway: p, lesions: [] })} className='flex-1 px-2 py-1.5 text-lm-muted aria-pressed:bg-lm-accent-soft aria-pressed:text-lm-ink'>
+          <button key={p} type='button' aria-pressed={pathway === p} onClick={() => store.set({ pathway: p, lesions: [] })} className='lm-chip text-[0.8125rem]'>
             {p === 'visual' ? 'Visual' : 'Motor'}
           </button>
         ))}
@@ -183,7 +183,7 @@ function PathwaysPanel() {
                 type='button'
                 aria-pressed={lesion?.id === l.id}
                 onClick={() => store.set({ lesions: lesion?.id === l.id ? [] : [l.id] })}
-                className='w-full rounded px-2 py-1 text-left text-[0.8125rem] text-lm-muted hover:bg-lm-accent-soft hover:text-lm-ink aria-pressed:bg-lm-accent-soft aria-pressed:text-lm-ink'
+                className='lm-serif w-full py-1 text-left text-[0.9375rem] text-lm-muted hover:text-lm-ink aria-pressed:text-lm-accent'
               >
                 {l.label}
               </button>
@@ -197,7 +197,7 @@ function PathwaysPanel() {
 
 function LesionResult({ lesion, onClear }: { lesion: VisualLesion | MotorLesion; onClear: () => void }) {
   return (
-    <section aria-live='polite' className='rounded-md border border-lm-accent/50 bg-lm-accent-soft/40 p-3'>
+    <section aria-live='polite' className='border-l border-lm-accent pl-4'>
       <div className='flex items-start justify-between gap-2'>
         <div>
           <p className='lm-eyebrow'>Lesion</p>
@@ -275,7 +275,7 @@ function MotorDeficitView({ lesion }: { lesion: MotorLesion }) {
       </p>
       <ul className='flex flex-wrap gap-1.5'>
         {Object.entries(parts).map(([k, weak]) => (
-          <li key={k} className={cn('rounded border px-2 py-0.5', weak ? 'border-lm-accent text-lm-ink' : 'border-lm-line text-lm-muted line-through decoration-lm-muted/60')}>
+          <li key={k} className={cn('rounded-full border px-2 py-0.5', weak ? 'border-lm-accent/60 text-lm-ink' : 'border-transparent text-lm-muted line-through decoration-lm-muted/60')}>
             {k} {weak ? 'weak' : 'spared'}
           </li>
         ))}
